@@ -20,7 +20,8 @@ jobs:
         run: |
           P=$(grep -E '^VITE_FIREBASE_PROJECT_ID=' .env.production 2>/dev/null | cut -d= -f2)
           if [ -n "$P" ] && [ -n "$SA" ]; then echo "ok=true" >> "$GITHUB_OUTPUT"; echo "project=$P" >> "$GITHUB_OUTPUT";
-          else echo "::notice::Firebase の設定（.env.production と FIREBASE_SERVICE_ACCOUNT）が揃っていないのでスキップします"; fi
+          elif [ -z "$P" ]; then echo "::error::.env.production に VITE_FIREBASE_PROJECT_ID がありません"; exit 1;
+          else echo "::error::GitHub Secrets に FIREBASE_SERVICE_ACCOUNT が見つかりません（Settings → Secrets and variables → Actions → Repository secrets に登録されているか確認）"; exit 1; fi
       - if: steps.check.outputs.ok == 'true'
         uses: actions/setup-node@v4
         with:

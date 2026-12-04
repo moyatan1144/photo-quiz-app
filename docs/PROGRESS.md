@@ -5,7 +5,9 @@
 - [x] GitHub Actions で自動デプロイ（Firebase Hosting・Firestore ルール・Cloudflare Worker）
 - [x] 設定が揃うまで通知・デプロイのワークフローはスキップ
 - [x] コマンド不要のセットアップ手順 [SETUP.md](SETUP.md)
-- [ ] ステップ1〜4（Firebase 作成 → 公開 → 教室アカウント）← いまここ
+- [x] Firebase プロジェクト作成（question-1answer）・Firestore 作成・デプロイ用の鍵と権限
+- [ ] 初回デプロイの確認（https://question-1answer.web.app）← いまここ
+- [ ] 教室アカウントの作成
 
 ## 2026-12-04 v0.2 決定事項の反映
 - [x] 5回ミスで苦手リストへ → 普段の復習・通知から外す（全問苦手になったセットは復習リストから消える）

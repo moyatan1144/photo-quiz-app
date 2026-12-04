@@ -1,16 +1,17 @@
+import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes, NavLink, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './auth';
 import { firebaseConfigured } from './firebase';
 import Login from './pages/Login';
 import Home from './pages/Home';
-import Capture from './pages/Capture';
-import Sets from './pages/Sets';
-import TestSetup from './pages/TestSetup';
-import Test from './pages/Test';
-import Weak from './pages/Weak';
-import Settings from './pages/Settings';
-import Admin from './pages/Admin';
-import AdminStudent from './pages/AdminStudent';
+const Capture = lazy(() => import('./pages/Capture'));
+const Sets = lazy(() => import('./pages/Sets'));
+const TestSetup = lazy(() => import('./pages/TestSetup'));
+const Test = lazy(() => import('./pages/Test'));
+const Weak = lazy(() => import('./pages/Weak'));
+const Settings = lazy(() => import('./pages/Settings'));
+const Admin = lazy(() => import('./pages/Admin'));
+const AdminStudent = lazy(() => import('./pages/AdminStudent'));
 import InstallGuide from './components/InstallGuide';
 
 function Shell() {
@@ -33,6 +34,7 @@ function Shell() {
     <>
       {!inTest && <InstallGuide />}
       <main className={inTest ? 'test-root' : 'page'}>
+        <Suspense fallback={<div className="center muted">読み込み中…</div>}>
         <Routes>
           <Route path="/" element={isAdmin ? <Navigate to="/admin" /> : <Home />} />
           <Route path="/capture" element={<Capture />} />
@@ -46,6 +48,7 @@ function Shell() {
           <Route path="/admin/student/:uid" element={isAdmin ? <AdminStudent /> : <Navigate to="/" />} />
           <Route path="*" element={<Navigate to="/" />} />
         </Routes>
+        </Suspense>
       </main>
       {!inTest && (
         <nav className="tabbar">

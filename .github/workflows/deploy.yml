@@ -1,0 +1,47 @@
+name: アプリのデプロイ（Firebase Hosting）
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['docs/**', '**.md', 'worker/**']
+  workflow_dispatch:
+
+concurrency: deploy
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - id: check
+        name: 設定が揃っているか確認
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          P=$(grep -E '^VITE_FIREBASE_PROJECT_ID=' .env.production 2>/dev/null | cut -d= -f2)
+          if [ -n "$P" ] && [ -n "$SA" ]; then echo "ok=true" >> "$GITHUB_OUTPUT"; echo "project=$P" >> "$GITHUB_OUTPUT";
+          else echo "::notice::Firebase の設定（.env.production と FIREBASE_SERVICE_ACCOUNT）が揃っていないのでスキップします"; fi
+      - if: steps.check.outputs.ok == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - if: steps.check.outputs.ok == 'true'
+        run: npm ci
+      - if: steps.check.outputs.ok == 'true'
+        run: npm test
+      - if: steps.check.outputs.ok == 'true'
+        run: npm run build
+        env:
+          # 秘密にしたい値だけ Secrets から（ほかは .env.production）
+          VITE_GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      - name: Firebase へデプロイ（Hosting と Firestore ルール）
+        if: steps.check.outputs.ok == 'true'
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
+          npx --yes firebase-tools@latest deploy --only hosting,firestore:rules \
+            --project "${{ steps.check.outputs.project }}" --non-interactive
+          rm -f "$RUNNER_TEMP/sa.json"

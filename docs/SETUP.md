@@ -1,0 +1,54 @@
+# セットアップ手順（コマンド不要版）
+
+デプロイは GitHub Actions が自動で行います。ブラウザで設定するだけで使えます。
+
+| 値 | 置き場所 | 秘密？ |
+|---|---|---|
+| Firebase ウェブ設定・VAPID 公開鍵・通知サーバーURL | `.env.production`（リポジトリにコミット） | いいえ（アプリに埋め込まれて公開される値） |
+| サービスアカウント JSON | GitHub Secrets `FIREBASE_SERVICE_ACCOUNT` | **はい** |
+| Gemini API キー | GitHub Secrets `GEMINI_API_KEY` | はい（リファラー制限もかける） |
+| Cloudflare トークン・アカウントID | GitHub Secrets `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` | はい |
+
+秘密の値はチャットやファイルに貼らず、GitHub の
+**Settings → Secrets and variables → Actions → New repository secret** にだけ入れてください。
+
+## ステップ1：Firebase プロジェクト
+1. https://console.firebase.google.com →「プロジェクトを作成」（Google アナリティクスはオフで可）
+2. **構築 → Authentication →「始める」** → ログイン方法で **メール/パスワード** と **Google** を有効化
+3. **構築 → Firestore Database →「データベースの作成」** → ロケーション `asia-northeast1 (Tokyo)` → 本番環境モード
+4. **プロジェクトの概要の横の⚙ → プロジェクトの設定 → 全般 → マイアプリ → ウェブ(</>)** でアプリを登録（Hosting のチェックは不要）
+   → 表示される `firebaseConfig` の中身をコピー
+5. 同じ設定画面の **Cloud Messaging → ウェブ構成 → ウェブプッシュ証明書 →「鍵ペアを生成」** → 鍵の文字列をコピー
+
+## ステップ2：デプロイ用の鍵
+1. 設定画面の **サービスアカウント →「新しい秘密鍵を生成」** → JSON ファイルがダウンロードされる
+2. その JSON をテキストエディタで開き、中身全部を GitHub Secrets の `FIREBASE_SERVICE_ACCOUNT` に貼る
+3. https://console.cloud.google.com/iam-admin/iam （同じプロジェクトを選択）で
+   `firebase-adminsdk-…@…iam.gserviceaccount.com` の行の鉛筆 →「別のロールを追加」→ **Firebase 管理者**（Firebase Admin）→ 保存
+   （Hosting とルールのデプロイに必要）
+4. ダウンロードした JSON はパソコンから削除してよい（必要になれば再発行できる）
+
+## ステップ3：公開
+- `.env.production` に値が入って push されると自動でデプロイされる
+- 公開URL：`https://<プロジェクトID>.web.app`
+
+## ステップ4：教室アカウント
+1. 公開URLで、教室用のメールアドレスを「はじめての人はこちら」から登録
+2. Firestore Database の画面で `users` → そのアカウントのドキュメント → `role` を `student` から `admin` に書き換え
+3. ログインし直すと管理者画面になる
+
+## ステップ5（あとで）：AI読み取り
+1. https://aistudio.google.com/apikey でキー作成 → GitHub Secrets `GEMINI_API_KEY`
+2. https://console.cloud.google.com/apis/credentials でそのキーを開き、
+   「アプリケーションの制限」→ ウェブサイト → `https://<プロジェクトID>.web.app/*` と `https://<プロジェクトID>.firebaseapp.com/*`
+
+## ステップ6（あとで）：管理者の通知ボタン（Cloudflare）
+1. https://dash.cloudflare.com でアカウント作成（無料）
+2. 右上アイコン → My Profile → API Tokens → Create Token →「Edit Cloudflare Workers」テンプレート → 作成
+   → GitHub Secrets `CLOUDFLARE_API_TOKEN`
+3. Workers & Pages の画面右側の **Account ID** → GitHub Secrets `CLOUDFLARE_ACCOUNT_ID`
+4. GitHub の Actions →「通知サーバーのデプロイ」→ Run workflow
+5. できた URL（`https://photo-quiz-push.<名前>.workers.dev`）を `.env.production` の `VITE_PUSH_API_URL` に入れる
+
+## ステップ7（あとで）：定時通知
+- ステップ2の `FIREBASE_SERVICE_ACCOUNT` があれば、毎時の通知が自動で動き出す

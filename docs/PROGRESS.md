@@ -1,5 +1,12 @@
 # 進捗
 
+## 2026-12-04 デプロイ準備
+- [x] GitHub に push（https://github.com/moyatan1144/photo-quiz-app）
+- [x] GitHub Actions で自動デプロイ（Firebase Hosting・Firestore ルール・Cloudflare Worker）
+- [x] 設定が揃うまで通知・デプロイのワークフローはスキップ
+- [x] コマンド不要のセットアップ手順 [SETUP.md](SETUP.md)
+- [ ] ステップ1〜4（Firebase 作成 → 公開 → 教室アカウント）← いまここ
+
 ## 2026-12-04 v0.2 決定事項の反映
 - [x] 5回ミスで苦手リストへ → 普段の復習・通知から外す（全問苦手になったセットは復習リストから消える）
 - [x] 未実施通知は問題セットごとに5回まで（実施でリセット）
@@ -10,7 +17,6 @@
 - [x] 即時通知サーバー（Cloudflare Worker、署名検証つき・単体テストあり）
 
 次にやること
-- [ ] GitHub に空リポジトリ `photo-quiz-app` を作成 → push（作成待ち）
 - [ ] Firebase / Cloudflare の準備とデプロイ（README の手順）
 - [ ] 実機確認：iPhone のホーム画面アプリで通知・Google ログイン・離脱検知
 

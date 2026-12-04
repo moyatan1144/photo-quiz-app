@@ -24,6 +24,8 @@ Firebase は無料の Spark プランのままで動きます（Cloud Functions 
 
 ## セットアップ
 
+**コマンド不要の手順は [docs/SETUP.md](docs/SETUP.md)**（GitHub Actions が自動デプロイ）。以下は手元で動かす場合。
+
 ### 1. Firebase プロジェクト
 1. https://console.firebase.google.com でプロジェクトを作成
 2. **Authentication** → ログイン方法で「メール/パスワード」と「Google」を有効化

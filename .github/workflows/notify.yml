@@ -18,12 +18,23 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - id: check
+        name: 設定が揃っているか確認
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          P=$(grep -E '^VITE_FIREBASE_PROJECT_ID=' .env.production 2>/dev/null | cut -d= -f2)
+          if [ -n "$P" ] && [ -n "$SA" ]; then echo "ok=true" >> "$GITHUB_OUTPUT"; echo "project=$P" >> "$GITHUB_OUTPUT";
+          else echo "::notice::Firebase の設定（.env.production と FIREBASE_SERVICE_ACCOUNT）が揃っていないのでスキップします"; fi
+      - if: steps.check.outputs.ok == 'true'
+        uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-      - run: npm ci --omit=optional
-      - run: node scripts/notify.mjs
+      - if: steps.check.outputs.ok == 'true'
+        run: npm ci --omit=optional
+      - if: steps.check.outputs.ok == 'true'
+        run: node scripts/notify.mjs
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           FORCE_HOUR: ${{ inputs.force_hour }}

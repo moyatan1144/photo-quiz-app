@@ -1,0 +1,30 @@
+name: 通知（毎時）
+on:
+  schedule:
+    - cron: '0 * * * *'   # 毎時（UTC）。スクリプト側で日本時間に変換して判定
+  workflow_dispatch:
+    inputs:
+      force_hour:
+        description: '日本時間の何時として実行するか（テスト用・空なら現在時刻）'
+        required: false
+      dry_run:
+        description: '1 なら送信せずログだけ'
+        required: false
+        default: '0'
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --omit=optional
+      - run: node scripts/notify.mjs
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          FORCE_HOUR: ${{ inputs.force_hour }}
+          DRY_RUN: ${{ inputs.dry_run }}

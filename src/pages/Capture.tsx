@@ -1,0 +1,120 @@
+import { useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../auth';
+import { createSet } from '../lib/db';
+import { compressImage } from '../lib/image';
+import { aiAvailable, extractCandidates } from '../lib/ocr';
+import { addDays, todayJST } from '../lib/date';
+
+interface Item { question: string; answer: string; checked: boolean }
+
+const SUBJECTS = ['国語', '数学', '英語', '理科', '社会', 'その他'];
+
+export default function Capture() {
+  const { user, config } = useAuth();
+  const nav = useNavigate();
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [image, setImage] = useState<string>('');
+  const [items, setItems] = useState<Item[]>([]);
+  const [subject, setSubject] = useState('');
+  const [title, setTitle] = useState('');
+  const [status, setStatus] = useState<'idle' | 'reading' | 'saving'>('idle');
+  const [msg, setMsg] = useState('');
+
+  async function onFile(f?: File) {
+    if (!f) return;
+    setMsg('');
+    const img = await compressImage(f);
+    setImage(img);
+    setTitle(`${todayJST().slice(5).replace('-', '/')} の問題`);
+    if (!aiAvailable) {
+      setItems([{ question: '', answer: '', checked: true }]);
+      return;
+    }
+    setStatus('reading');
+    try {
+      const r = await extractCandidates(img);
+      if (r.subject) setSubject(SUBJECTS.includes(r.subject) ? r.subject : r.subject);
+      setItems(r.items.map((i) => ({ ...i, checked: true })));
+      if (r.items.length === 0) setMsg('問題を読み取れませんでした。手入力で追加できます。');
+    } catch (e: any) {
+      setMsg(e.message);
+      setItems([{ question: '', answer: '', checked: true }]);
+    } finally {
+      setStatus('idle');
+    }
+  }
+
+  const update = (i: number, patch: Partial<Item>) => setItems(items.map((it, j) => (j === i ? { ...it, ...patch } : it)));
+  const selected = items.filter((i) => i.checked && i.question.trim() && i.answer.trim());
+
+  async function save() {
+    if (!user || selected.length === 0) return;
+    setStatus('saving');
+    try {
+      // 保存用はさらに小さく（Firestore 1MB制限）
+      const blob = await (await fetch(image)).blob();
+      const thumb = await compressImage(blob, 900, 0.6);
+      await createSet(user.uid, config, {
+        title: title || '無題', subject: subject || 'その他', image: thumb,
+        items: selected.map(({ question, answer }) => ({ question: question.trim(), answer: answer.trim() })),
+      });
+      alert(`${selected.length}問を登録しました。${addDays(todayJST(), config.intervals[0]).slice(5).replace('-', '/')} の復習リストに入ります。`);
+      nav('/sets');
+    } catch (e: any) {
+      setMsg('保存に失敗しました: ' + e.message);
+      setStatus('idle');
+    }
+  }
+
+  return (
+    <div className="stack">
+      <h1>問題を撮影</h1>
+      <input ref={fileRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => onFile(e.target.files?.[0])} />
+      {!image ? (
+        <>
+          <button className="btn primary big" onClick={() => fileRef.current?.click()}>📷 カメラで撮る / 写真を選ぶ</button>
+          <p className="muted small">
+            {aiAvailable ? '写真の中の問題をAIが読み取り、一問一答の候補を作ります。問題化したいものを選んでください。'
+              : 'AI読み取りは未設定です。写真を見ながら問題と答えを入力できます。'}
+          </p>
+        </>
+      ) : (
+        <>
+          <img src={image} className="preview" alt="撮影した問題" />
+          <button className="link" onClick={() => { setImage(''); setItems([]); fileRef.current?.click(); }}>撮り直す</button>
+
+          {status === 'reading' && <p className="card center">AIが問題を読み取り中…</p>}
+          {msg && <p className="error">{msg}</p>}
+
+          {status !== 'reading' && (
+            <>
+              <label>タイトル<input value={title} onChange={(e) => setTitle(e.target.value)} /></label>
+              <label>科目
+                <input list="subjects" value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="例: 社会" />
+                <datalist id="subjects">{SUBJECTS.map((s) => <option key={s} value={s} />)}</datalist>
+              </label>
+
+              <div className="row between">
+                <h2>問題を選ぶ（{selected.length}/{items.length}）</h2>
+                <button className="link small" onClick={() => setItems(items.map((i) => ({ ...i, checked: !items.every((x) => x.checked) })))}>全選択/解除</button>
+              </div>
+              {items.map((it, i) => (
+                <div key={i} className={`card qedit ${it.checked ? '' : 'off'}`}>
+                  <label className="row"><input type="checkbox" checked={it.checked} onChange={(e) => update(i, { checked: e.target.checked })} /> 問題化する</label>
+                  <textarea placeholder="問題" value={it.question} onChange={(e) => update(i, { question: e.target.value })} rows={2} />
+                  <input placeholder="答え（別解は / で区切る）" value={it.answer} onChange={(e) => update(i, { answer: e.target.value })} />
+                  {it.answer.includes('(推定)') && <p className="small error">AIが推定した答えです。確認してください。</p>}
+                </div>
+              ))}
+              <button className="btn" onClick={() => setItems([...items, { question: '', answer: '', checked: true }])}>＋ 手で問題を追加</button>
+              <button className="btn primary" disabled={selected.length === 0 || status === 'saving'} onClick={save}>
+                {status === 'saving' ? '保存中…' : `${selected.length}問を登録する`}
+              </button>
+            </>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

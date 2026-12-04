@@ -1,0 +1,44 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function isAdmin() {
+      return signedIn() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+    function isSelf(uid) { return signedIn() && request.auth.uid == uid; }
+
+    // 調整値（管理者のみ変更）
+    match /config/{id} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+
+    match /users/{uid} {
+      allow read: if isSelf(uid) || isAdmin();
+      // 自分で作るときは必ず生徒。role は自分では変えられない（管理者化はコンソールかスクリプトで）
+      allow create: if isSelf(uid) && request.resource.data.role == 'student';
+      allow update: if (isSelf(uid) && request.resource.data.role == resource.data.role) || isAdmin();
+      allow delete: if isAdmin();
+
+      match /{sub=**} {
+        allow read: if isSelf(uid) || isAdmin();
+        allow write: if isSelf(uid);
+      }
+    }
+
+    // リアルタイム実施状況
+    match /presence/{uid} {
+      allow read: if isAdmin() || isSelf(uid);
+      allow write: if isSelf(uid);
+    }
+
+    // 管理者向け通知。生徒は「自分の中断」だけ作れる。未実施通知はサーバー（通知スクリプト）が作る
+    match /adminAlerts/{id} {
+      allow read: if isAdmin();
+      allow update: if isAdmin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
+      allow delete: if isAdmin();
+      allow create: if signedIn() && request.resource.data.uid == request.auth.uid
+                    && request.resource.data.kind == 'aborted' && request.resource.data.read == false;
+    }
+  }
+}

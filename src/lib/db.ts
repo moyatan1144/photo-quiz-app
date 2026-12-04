@@ -1,0 +1,166 @@
+import {
+  collection, doc, getDoc, getDocs, setDoc, updateDoc, addDoc, query, where, writeBatch,
+  onSnapshot, orderBy, limit, arrayUnion, increment,
+} from 'firebase/firestore';
+import { db } from '../firebase';
+import { AppConfig, DEFAULT_CONFIG } from './config';
+import { todayJST } from './date';
+import { applyAnswer, initialSchedule, nextSchedule } from './srs';
+import type { Attempt, Presence, Question, QuizSet, UserDoc, AdminAlert, TestType } from './types';
+
+const setsCol = (uid: string) => collection(db, 'users', uid, 'sets');
+const qCol = (uid: string) => collection(db, 'users', uid, 'questions');
+
+export async function loadConfig(): Promise<AppConfig> {
+  try {
+    const snap = await getDoc(doc(db, 'config', 'app'));
+    return { ...DEFAULT_CONFIG, ...(snap.exists() ? (snap.data() as Partial<AppConfig>) : {}) };
+  } catch {
+    return DEFAULT_CONFIG;
+  }
+}
+
+export async function ensureUser(uid: string, email: string, displayName: string): Promise<UserDoc> {
+  const ref = doc(db, 'users', uid);
+  const snap = await getDoc(ref);
+  if (snap.exists()) {
+    await updateDoc(ref, { lastActiveAt: Date.now() });
+    return { ...(snap.data() as UserDoc), uid };
+  }
+  const u: UserDoc = {
+    uid, email, displayName: displayName || email.split('@')[0], role: 'student',
+    notifyHours: DEFAULT_CONFIG.defaultNotifyHours, fcmTokens: [], installed: false,
+    createdAt: Date.now(), lastActiveAt: Date.now(),
+  };
+  await setDoc(ref, u);
+  return u;
+}
+
+export const updateUser = (uid: string, data: Partial<UserDoc>) => updateDoc(doc(db, 'users', uid), data as any);
+export const addFcmToken = (uid: string, token: string) =>
+  updateDoc(doc(db, 'users', uid), { fcmTokens: arrayUnion(token) });
+
+export async function listSets(uid: string): Promise<QuizSet[]> {
+  const snap = await getDocs(query(setsCol(uid), orderBy('nextDue')));
+  return snap.docs.map((d) => ({ ...(d.data() as QuizSet), id: d.id }));
+}
+
+export async function getSet(uid: string, setId: string): Promise<QuizSet | null> {
+  const s = await getDoc(doc(setsCol(uid), setId));
+  return s.exists() ? { ...(s.data() as QuizSet), id: s.id } : null;
+}
+
+export async function listQuestions(uid: string, filter?: { setId?: string; weak?: boolean }): Promise<Question[]> {
+  const conds = [];
+  if (filter?.setId) conds.push(where('setId', '==', filter.setId));
+  if (filter?.weak !== undefined) conds.push(where('weak', '==', filter.weak));
+  const snap = await getDocs(query(qCol(uid), ...conds));
+  return snap.docs.map((d) => ({ ...(d.data() as Question), id: d.id }));
+}
+
+export async function createSet(
+  uid: string, cfg: AppConfig,
+  input: { title: string; subject: string; image?: string; items: { question: string; answer: string }[] },
+): Promise<string> {
+  const today = todayJST();
+  const sched = initialSchedule(today, cfg);
+  const setRef = doc(setsCol(uid));
+  const batch = writeBatch(db);
+  const set: Omit<QuizSet, 'id'> = {
+    title: input.title, subject: input.subject, createdAt: Date.now(),
+    stage: sched.stage, nextDue: sched.nextDue, lastScore: null, lastDoneDay: null,
+    reviewCount: 0, notifyCount: 0, ...(input.image ? { image: input.image } : {}),
+  };
+  batch.set(setRef, set);
+  for (const it of input.items) {
+    const q: Omit<Question, 'id'> = {
+      setId: setRef.id, subject: input.subject, question: it.question, answer: it.answer,
+      missCount: 0, correctCount: 0, weak: false, createdAt: Date.now(),
+    };
+    batch.set(doc(qCol(uid)), q);
+  }
+  await batch.commit();
+  return setRef.id;
+}
+
+export async function deleteSet(uid: string, setId: string) {
+  const qs = await listQuestions(uid, { setId });
+  const batch = writeBatch(db);
+  qs.forEach((q) => batch.delete(doc(qCol(uid), q.id)));
+  batch.delete(doc(setsCol(uid), setId));
+  await batch.commit();
+}
+
+/** テスト終了時：各問題の成績・セットの次回予定・受験記録・要約をまとめて保存 */
+export async function saveResult(
+  uid: string, cfg: AppConfig, questions: Question[], results: Record<string, boolean>,
+  attempt: Omit<Attempt, 'id' | 'day'>, set?: QuizSet,
+) {
+  const today = todayJST();
+  const batch = writeBatch(db);
+  for (const q of questions) {
+    if (!(q.id in results)) continue;
+    const st = applyAnswer(q, results[q.id], cfg);
+    batch.update(doc(qCol(uid), q.id), { ...st });
+  }
+  if (set && attempt.type === 'review') {
+    const sched = nextSchedule(set, attempt.score, today, cfg);
+    batch.update(doc(setsCol(uid), set.id), {
+      ...sched, lastScore: attempt.score, lastDoneDay: today, reviewCount: increment(1), notifyCount: 0,
+    });
+  }
+  batch.set(doc(collection(db, 'users', uid, 'attempts')), { ...attempt, day: today });
+  await batch.commit();
+  await refreshSummary(uid);
+}
+
+export async function recordAbort(uid: string, attempt: Omit<Attempt, 'id' | 'day'>) {
+  await addDoc(collection(db, 'users', uid, 'attempts'), { ...attempt, aborted: true, day: todayJST() });
+}
+
+export async function refreshSummary(uid: string) {
+  const [sets, weak] = await Promise.all([listSets(uid), listQuestions(uid, { weak: true })]);
+  await updateDoc(doc(db, 'users', uid), {
+    summary: {
+      lastAttemptAt: Date.now(),
+      lastDoneDay: todayJST(),
+      weakCount: weak.length,
+      nextDue: sets[0]?.nextDue ?? null,
+    },
+    lastActiveAt: Date.now(),
+  });
+}
+
+// ---- リアルタイム実施状況 ----
+export async function setPresence(uid: string, p: Omit<Presence, 'uid' | 'heartbeat'>) {
+  await setDoc(doc(db, 'presence', uid), { ...p, uid, heartbeat: Date.now() });
+}
+export async function heartbeat(uid: string, progress: string) {
+  await updateDoc(doc(db, 'presence', uid), { heartbeat: Date.now(), progress });
+}
+
+// ---- 管理者 ----
+export function watchStudents(cb: (u: UserDoc[]) => void) {
+  return onSnapshot(query(collection(db, 'users'), where('role', '==', 'student')), (s) =>
+    cb(s.docs.map((d) => ({ ...(d.data() as UserDoc), uid: d.id }))));
+}
+export function watchPresence(cb: (p: Presence[]) => void) {
+  return onSnapshot(collection(db, 'presence'), (s) => cb(s.docs.map((d) => d.data() as Presence)));
+}
+export function watchAlerts(cb: (a: AdminAlert[]) => void) {
+  return onSnapshot(query(collection(db, 'adminAlerts'), orderBy('createdAt', 'desc'), limit(200)), (s) =>
+    cb(s.docs.map((d) => ({ ...(d.data() as AdminAlert), id: d.id }))));
+}
+export const markAlertRead = (id: string) => updateDoc(doc(db, 'adminAlerts', id), { read: true });
+
+export async function listAttempts(uid: string, n = 30): Promise<Attempt[]> {
+  const snap = await getDocs(query(collection(db, 'users', uid, 'attempts'), orderBy('finishedAt', 'desc'), limit(n)));
+  return snap.docs.map((d) => ({ ...(d.data() as Attempt), id: d.id }));
+}
+
+export async function reportAbortToAdmin(uid: string, name: string, type: TestType) {
+  // 途中離脱も管理者に見えるよう残す（生徒は作成のみ可能、ルールで制限）
+  await addDoc(collection(db, 'adminAlerts'), {
+    uid, name, day: todayJST(), kind: 'aborted', dueCount: 0, createdAt: Date.now(), read: false, testType: type,
+  });
+}

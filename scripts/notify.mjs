@@ -1,10 +1,10 @@
-// 毎時実行：生徒への復習リマインド通知・未実施者を管理者へ通知
+// 毎時実行：生徒が決めた時刻に、未実施の復習をリマインド
+// - 苦手リストだけになった問題セット（activeCount 0）は対象外
+// - 同じ問題セットの未実施通知は maxNotifyPerSet 回まで（実施するとリセット）
 import { FieldValue } from 'firebase-admin/firestore';
 import { db, messaging } from './admin.mjs';
 
-const DEFAULTS = {
-  maxNotifyPerSet: 5, weeklyMinMiss: 2, weeklyDay: 0, defaultNotifyHours: [7, 19], adminAlertHour: 21,
-};
+const DEFAULTS = { maxNotifyPerSet: 5, weeklyMinMiss: 2, weeklyDay: 0, defaultNotifyHours: [7, 19] };
 const JST = 9 * 3600 * 1000;
 const nowJst = new Date(Date.now() + JST);
 const today = nowJst.toISOString().slice(0, 10);
@@ -17,82 +17,61 @@ const cfg = { ...DEFAULTS, ...(cfgSnap.exists ? cfgSnap.data() : {}) };
 console.log(`JST ${today} ${hour}時 (曜日${weekday}) dry=${DRY}`);
 
 async function push(tokens, data) {
-  if (!tokens?.length) return [];
-  if (DRY) { console.log('  [dry] push', tokens.length, data.title, data.body); return []; }
-  const res = await messaging.sendEachForMulticast({
-    tokens,
-    data,
-    webpush: { headers: { Urgency: 'high', TTL: '3600' } },
-  });
-  // 無効になったトークンを返す（アプリ削除・通知オフなど）
-  return res.responses
+  if (!tokens?.length) return { sent: 0, invalid: [] };
+  if (DRY) { console.log('  [dry] push', tokens.length, data.title, data.body); return { sent: tokens.length, invalid: [] }; }
+  const res = await messaging.sendEachForMulticast({ tokens, data, webpush: { headers: { Urgency: 'high', TTL: '3600' } } });
+  const invalid = res.responses
     .map((r, i) => (!r.success && /registration-token-not-registered|invalid-argument/.test(r.error?.code ?? '') ? tokens[i] : null))
     .filter(Boolean);
+  return { sent: res.successCount, invalid };
 }
 
-const users = await db.collection('users').get();
-const students = users.docs.filter((d) => d.data().role === 'student');
-const admins = users.docs.filter((d) => d.data().role === 'admin');
-const notDone = [];
+const users = await db.collection('users').where('role', '==', 'student').get();
+let notified = 0;
 
-for (const u of students) {
+for (const u of users.docs) {
   const user = u.data();
-  const ref = u.ref;
-  const dueSnap = await ref.collection('sets').where('nextDue', '<=', today).get();
-  const due = dueSnap.docs;
   const notifyHours = user.notifyHours?.length ? user.notifyHours : cfg.defaultNotifyHours;
   const pushKey = `${today}-${hour}`;
+  if (!notifyHours.includes(hour) || user.lastPushKey === pushKey) continue;
 
-  if (notifyHours.includes(hour) && user.lastPushKey !== pushKey) {
-    const messages = [];
-    // 通知上限（1セットにつき maxNotifyPerSet 日まで）に達していないセットだけ数える
-    const target = due.filter((s) => (s.data().notifyCount ?? 0) < cfg.maxNotifyPerSet);
-    if (target.length) {
-      messages.push({ title: '今日の復習', body: `復習が ${target.length} セット残っています。忘れる前に解こう！`, url: '/', tag: 'review' });
-    }
-    if (weekday === cfg.weeklyDay) {
-      const weeklyDone = await ref.collection('attempts').where('day', '==', today).where('type', '==', 'weekly').limit(1).get();
-      if (weeklyDone.empty) {
-        const cand = await ref.collection('questions').where('missCount', '>=', cfg.weeklyMinMiss).limit(1).get();
-        if (!cand.empty) messages.push({ title: '今週のまとめテスト', body: 'まちがえた問題のまとめテストに挑戦しよう', url: '/setup/weekly', tag: 'weekly' });
-      }
-    }
-    let invalid = [];
-    for (const m of messages) invalid = invalid.concat(await push(user.fcmTokens, m));
-    if (!DRY) {
-      const batch = db.batch();
-      batch.update(ref, {
-        lastPushKey: pushKey,
-        ...(invalid.length ? { fcmTokens: FieldValue.arrayRemove(...invalid) } : {}),
-      });
-      // 1日1回だけ各セットの通知回数を数える
-      for (const s of target) {
-        if (s.data().lastNotifiedDay !== today) {
-          batch.update(s.ref, { notifyCount: FieldValue.increment(1), lastNotifiedDay: today });
-        }
-      }
-      await batch.commit();
-    }
-    console.log(`- ${user.displayName}: 未実施${due.length} 通知${messages.length}件`);
+  const dueSnap = await u.ref.collection('sets').where('nextDue', '<=', today).get();
+  const target = dueSnap.docs.filter((s) => {
+    const d = s.data();
+    return (d.activeCount ?? 1) > 0 && (d.notifyCount ?? 0) < cfg.maxNotifyPerSet;
+  });
+
+  const messages = [];
+  if (target.length) {
+    messages.push({ title: '今日の復習', body: `復習が ${target.length} セット残っています。忘れる前に解こう！`, url: '/', tag: 'review' });
   }
-
-  // 管理者へ：指定時刻の時点で今日の復習が残っている生徒
-  if (hour === cfg.adminAlertHour && due.length > 0) {
-    notDone.push(user.displayName);
-    if (!DRY) {
-      await db.doc(`adminAlerts/${u.id}_${today}`).set({
-        uid: u.id, name: user.displayName, day: today, kind: 'not_done', dueCount: due.length,
-        createdAt: Date.now(), read: false,
-      }, { merge: true });
+  if (weekday === cfg.weeklyDay) {
+    const weeklyDone = await u.ref.collection('attempts').where('day', '==', today).where('type', '==', 'weekly').limit(1).get();
+    if (weeklyDone.empty) {
+      const cand = await u.ref.collection('questions').where('missCount', '>=', cfg.weeklyMinMiss).limit(1).get();
+      if (!cand.empty) messages.push({ title: '今週のまとめテスト', body: 'まちがえた問題のまとめテストに挑戦しよう', url: '/setup/weekly', tag: 'weekly' });
     }
   }
+  if (!messages.length) continue;
+
+  let invalid = [];
+  let reviewSent = false;
+  for (const m of messages) {
+    const r = await push(user.fcmTokens, m);
+    invalid = invalid.concat(r.invalid);
+    if (m.tag === 'review' && r.sent > 0) reviewSent = true;
+  }
+  if (!DRY) {
+    const batch = db.batch();
+    batch.update(u.ref, {
+      lastPushKey: pushKey,
+      ...(invalid.length ? { fcmTokens: FieldValue.arrayRemove(...invalid) } : {}),
+    });
+    // 実際に届けた回数だけ数える
+    if (reviewSent) for (const s of target) batch.update(s.ref, { notifyCount: FieldValue.increment(1) });
+    await batch.commit();
+  }
+  notified++;
+  console.log(`- ${user.displayName}: 対象${target.length}セット 通知${messages.length}件`);
 }
-
-if (notDone.length) {
-  const body = `${notDone.slice(0, 5).join('、')}${notDone.length > 5 ? ` ほか${notDone.length - 5}人` : ''} が今日の復習をまだしていません`;
-  for (const a of admins) {
-    const invalid = await push(a.data().fcmTokens, { title: `未実施 ${notDone.length}人`, body, url: '/admin', tag: 'admin' });
-    if (invalid.length && !DRY) await a.ref.update({ fcmTokens: FieldValue.arrayRemove(...invalid) });
-  }
-}
-console.log(`完了：生徒${students.length}人 / 未実施通知${notDone.length}人`);
+console.log(`完了：生徒${users.size}人 / 通知${notified}人`);

@@ -7,7 +7,6 @@ import { isCorrectInput, shuffle } from '../lib/srs';
 import type { Question, QuizSet, TestType } from '../lib/types';
 
 type Phase = 'loading' | 'intro' | 'running' | 'done' | 'aborted' | 'empty';
-type Mode = 'self' | 'input';
 
 const LABEL: Record<TestType, string> = { review: '復習', weekly: 'まとめテスト', weak: '苦手テスト' };
 
@@ -26,14 +25,12 @@ export default function Test() {
   const [set, setSet] = useState<QuizSet | null>(null);
   const [idx, setIdx] = useState(0);
   const [results, setResults] = useState<Record<string, boolean>>({});
-  const [revealed, setRevealed] = useState(false);
   const [input, setInput] = useState('');
   const [judged, setJudged] = useState<boolean | null>(null);
-  const [mode, setMode] = useState<Mode>('self');
   const [timeAttack, setTimeAttack] = useState(sp.get('ta') === '1');
   const [startedAt, setStartedAt] = useState(0);
   const [now, setNow] = useState(Date.now());
-  const [finalScore, setFinalScore] = useState<{ score: number; sec: number; nextDue?: string } | null>(null);
+  const [finalScore, setFinalScore] = useState<{ score: number; sec: number; nextDue?: string; becameWeak?: number } | null>(null);
   const [saving, setSaving] = useState(false);
 
   const subject = sp.get('subject') ?? 'all';
@@ -49,7 +46,7 @@ export default function Test() {
       if (type === 'review' && setId) {
         const [s, q] = await Promise.all([getSet(user.uid, setId), listQuestions(user.uid, { setId })]);
         setSet(s);
-        list = q;
+        list = q.filter((x) => !x.weak); // 苦手リストの問題は普段の復習に出さない
       } else {
         const all = await listQuestions(user.uid, type === 'weak' ? { weak: true } : undefined);
         list = all.filter((q) => (type === 'weak' || q.missCount >= config.weeklyMinMiss) && (subject === 'all' || q.subject === subject));
@@ -62,7 +59,7 @@ export default function Test() {
   const prepare = useCallback(() => {
     const ordered = shuffle(pool);
     setQs(count > 0 ? ordered.slice(0, count) : ordered);
-    setIdx(0); setResults({}); setRevealed(false); setInput(''); setJudged(null);
+    setIdx(0); setResults({}); setInput(''); setJudged(null);
   }, [pool, count]);
 
   useEffect(() => { if (phase === 'intro') prepare(); }, [phase, prepare]);
@@ -124,14 +121,12 @@ export default function Test() {
     const sec = Math.round((Date.now() - startedAt) / 1000);
     setFinalScore({ score, sec });
     try {
-      await saveResult(user.uid, config, qs, res, {
+      const r = await saveResult(user.uid, config, qs, res, {
         type, setId, total: qs.length, correct, score, durationSec: sec, timeAttack, aborted: false,
         startedAt, finishedAt: Date.now(),
       }, set ?? undefined);
-      if (set) {
-        const fresh = await getSet(user.uid, set.id);
-        setFinalScore({ score, sec, nextDue: fresh?.nextDue });
-      }
+      const fresh = set ? await getSet(user.uid, set.id) : null;
+      setFinalScore({ score, sec, nextDue: fresh?.nextDue, becameWeak: r.becameWeak });
     } finally {
       setSaving(false);
       setPresence(user.uid, { name: user.displayName, status: 'idle' }).catch(() => {});
@@ -156,7 +151,7 @@ export default function Test() {
     const q = qs[idx];
     const next = { ...results, [q.id]: correct };
     setResults(next);
-    setRevealed(false); setInput(''); setJudged(null);
+    setInput(''); setJudged(null);
     if (idx + 1 >= qs.length) finish(next);
     else {
       setIdx(idx + 1);
@@ -189,11 +184,7 @@ export default function Test() {
           <b>🔒 1回のテストは集中して解こう</b>
           <p>テスト中に画面を移動する（ホームに戻る・他のアプリを開く・戻るボタン）と、<b>最初からやり直し</b>になっちゃうよ。</p>
         </div>
-        <fieldset className="seg">
-          <legend>答え方</legend>
-          <button className={mode === 'self' ? 'on' : ''} onClick={() => setMode('self')}>答えを見て自己採点</button>
-          <button className={mode === 'input' ? 'on' : ''} onClick={() => setMode('input')}>入力して採点</button>
-        </fieldset>
+        <p className="small muted">答えを入力すると、アプリが採点します。</p>
         <label className="row">
           <input type="checkbox" checked={timeAttack} onChange={(e) => setTimeAttack(e.target.checked)} />
           タイムアタック（制限 {formatDuration(qs.length * config.timeAttackSecPerQuestion)}）
@@ -216,6 +207,9 @@ export default function Test() {
             {finalScore.score >= config.passRate ? '合格！' : `${Math.round(config.passRate * 100)}%に届かなかったので明日もう一度。`}
             次回は <b>{finalScore.nextDue.slice(5).replace('-', '/')}</b>
           </p>
+        )}
+        {!!finalScore.becameWeak && (
+          <p className="notice small">{finalScore.becameWeak}問が累計{config.weakThreshold}回ミスになったので<b>苦手リスト</b>に移しました。苦手リストから練習しよう。</p>
         )}
         {saving && <p className="muted center">保存中…</p>}
         {missed.length > 0 && (
@@ -246,28 +240,18 @@ export default function Test() {
       <div className="progress"><div style={{ width: `${(idx / qs.length) * 100}%` }} /></div>
       <div className="test-q">{q.question}</div>
 
-      {mode === 'self' ? (
-        !revealed ? (
-          <button className="btn primary big" onClick={() => setRevealed(true)}>答えを見る</button>
-        ) : (
-          <>
-            <div className="test-a">{q.answer}</div>
-            <div className="judge">
-              <button className="btn ok big" onClick={() => answer(true)}>○ 正解</button>
-              <button className="btn ng big" onClick={() => answer(false)}>× 不正解</button>
-            </div>
-          </>
-        )
-      ) : judged === null ? (
-        <form className="stack" onSubmit={(e) => { e.preventDefault(); setJudged(isCorrectInput(input, q.answer)); }}>
-          <input autoFocus value={input} onChange={(e) => setInput(e.target.value)} placeholder="答えを入力" enterKeyHint="done" />
-          <button className="btn primary big">答え合わせ</button>
+      {judged === null ? (
+        <form className="stack" onSubmit={(e) => { e.preventDefault(); if (input.trim()) setJudged(isCorrectInput(input, q.answer)); }}>
+          <input autoFocus value={input} onChange={(e) => setInput(e.target.value)} placeholder="答えを入力"
+            enterKeyHint="done" autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} />
+          <button className="btn primary big" disabled={!input.trim()}>答え合わせ</button>
+          <button type="button" className="link small" onClick={() => setJudged(false)}>わからない</button>
         </form>
       ) : (
         <>
-          <div className={`test-a ${judged ? 'ok' : 'ng'}`}>{judged ? '○ 正解' : '× 不正解'}<br /><small>答え：{q.answer}</small></div>
-          <button className="btn primary big" onClick={() => answer(judged)}>次へ</button>
-          {!judged && <button className="link small" onClick={() => answer(true)}>表記ちがいで実は正解だった</button>}
+          <div className={`test-a ${judged ? 'ok' : 'ng'}`}>{judged ? '○ 正解' : '× 不正解'}<br /><small>答え：{q.answer}</small>
+            {!judged && input && <><br /><small className="muted">あなたの答え：{input}</small></>}</div>
+          <button className="btn primary big" autoFocus onClick={() => answer(judged)}>次へ</button>
         </>
       )}
     </div>

@@ -12,7 +12,7 @@ export default function Weak() {
   return (
     <div className="stack">
       <h1>苦手リスト</h1>
-      <p className="muted small">累計{config.weakThreshold}回まちがえた問題が入ります。</p>
+      <p className="muted small">累計{config.weakThreshold}回まちがえた問題が入ります。ここに入った問題は普段の復習・通知からは外れ、ここで練習します。</p>
       {qs.length === 0 ? <p>苦手な問題はまだありません 👍</p> : (
         <>
           <Link className="btn primary" to="/setup/weak">苦手問題を解く（{qs.length}問）</Link>

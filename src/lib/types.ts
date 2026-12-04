@@ -15,8 +15,11 @@ export interface UserDoc {
     lastAttemptAt?: number;
     lastDoneDay?: string;
     weakCount?: number;
-    nextDue?: string;
+    /** 苦手以外が残っている問題セットの中で一番早い復習日。今日以前なら未実施 */
+    nextDue?: string | null;
   };
+  /** 管理者が最後に通知を送った時刻 */
+  lastRemindedAt?: number;
 }
 
 export interface QuizSet {
@@ -30,7 +33,10 @@ export interface QuizSet {
   lastScore: number | null;
   lastDoneDay: string | null;
   reviewCount: number;
+  /** 未実施通知を送った回数（実施するとリセット、上限で止める） */
   notifyCount: number;
+  /** 苦手リスト以外の問題数。0 になったら普段の復習から外れる */
+  activeCount: number;
 }
 
 export interface Question {
@@ -78,7 +84,7 @@ export interface AdminAlert {
   uid: string;
   name: string;
   day: string;
-  kind: 'not_done' | 'aborted';
+  kind: 'aborted';
   dueCount: number;
   createdAt: number;
   read: boolean;

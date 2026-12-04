@@ -99,3 +99,6 @@ label.row { flex-direction: row; align-items: center; gap: 0.5rem; }
 .test-a.ng { color: var(--ng); border-color: #fecaca; }
 .test-a small { font-size: 1rem; color: var(--text); }
 .judge { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
+.grow { flex: 1; min-width: 0; }
+.btn.small-btn { padding: 0.5rem 0.8rem; font-size: 0.85rem; white-space: nowrap; }
+textarea { resize: vertical; }

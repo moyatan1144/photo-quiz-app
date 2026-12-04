@@ -69,7 +69,7 @@ export async function createSet(
   const set: Omit<QuizSet, 'id'> = {
     title: input.title, subject: input.subject, createdAt: Date.now(),
     stage: sched.stage, nextDue: sched.nextDue, lastScore: null, lastDoneDay: null,
-    reviewCount: 0, notifyCount: 0, ...(input.image ? { image: input.image } : {}),
+    reviewCount: 0, notifyCount: 0, activeCount: input.items.length, ...(input.image ? { image: input.image } : {}),
   };
   batch.set(setRef, set);
   for (const it of input.items) {
@@ -80,6 +80,7 @@ export async function createSet(
     batch.set(doc(qCol(uid)), q);
   }
   await batch.commit();
+  await refreshSummary(uid, false);
   return setRef.id;
 }
 
@@ -89,6 +90,7 @@ export async function deleteSet(uid: string, setId: string) {
   qs.forEach((q) => batch.delete(doc(qCol(uid), q.id)));
   batch.delete(doc(setsCol(uid), setId));
   await batch.commit();
+  await refreshSummary(uid, false);
 }
 
 /** テスト終了時：各問題の成績・セットの次回予定・受験記録・要約をまとめて保存 */
@@ -98,38 +100,50 @@ export async function saveResult(
 ) {
   const today = todayJST();
   const batch = writeBatch(db);
+  const becameWeak = new Set<string>();
   for (const q of questions) {
     if (!(q.id in results)) continue;
     const st = applyAnswer(q, results[q.id], cfg);
+    if (st.weak && !q.weak) becameWeak.add(q.id);
     batch.update(doc(qCol(uid), q.id), { ...st });
   }
   if (set && attempt.type === 'review') {
     const sched = nextSchedule(set, attempt.score, today, cfg);
+    // 苦手リストに入った問題は普段の復習から外す
+    const all = await listQuestions(uid, { setId: set.id });
+    const activeCount = all.filter((q) => !q.weak && !becameWeak.has(q.id)).length;
     batch.update(doc(setsCol(uid), set.id), {
-      ...sched, lastScore: attempt.score, lastDoneDay: today, reviewCount: increment(1), notifyCount: 0,
+      ...sched, lastScore: attempt.score, lastDoneDay: today, reviewCount: increment(1), notifyCount: 0, activeCount,
     });
   }
   batch.set(doc(collection(db, 'users', uid, 'attempts')), { ...attempt, day: today });
   await batch.commit();
-  await refreshSummary(uid);
+  await refreshSummary(uid, true);
+  return { becameWeak: becameWeak.size };
 }
 
 export async function recordAbort(uid: string, attempt: Omit<Attempt, 'id' | 'day'>) {
   await addDoc(collection(db, 'users', uid, 'attempts'), { ...attempt, aborted: true, day: todayJST() });
 }
 
-export async function refreshSummary(uid: string) {
+/** 管理者一覧用の要約を更新（未実施判定は summary.nextDue <= 今日） */
+export async function refreshSummary(uid: string, attempted: boolean) {
   const [sets, weak] = await Promise.all([listSets(uid), listQuestions(uid, { weak: true })]);
-  await updateDoc(doc(db, 'users', uid), {
-    summary: {
-      lastAttemptAt: Date.now(),
-      lastDoneDay: todayJST(),
-      weakCount: weak.length,
-      nextDue: sets[0]?.nextDue ?? null,
-    },
+  const active = sets.filter(isActiveSet);
+  const summary: Record<string, unknown> = {
+    'summary.weakCount': weak.length,
+    'summary.nextDue': active[0]?.nextDue ?? null,
     lastActiveAt: Date.now(),
-  });
+  };
+  if (attempted) {
+    summary['summary.lastAttemptAt'] = Date.now();
+    summary['summary.lastDoneDay'] = todayJST();
+  }
+  await updateDoc(doc(db, 'users', uid), summary);
 }
+
+/** 苦手以外の問題が残っているセットだけが普段の復習対象（古いデータは activeCount 無し） */
+export const isActiveSet = (s: QuizSet) => (s.activeCount ?? 1) > 0;
 
 // ---- リアルタイム実施状況 ----
 export async function setPresence(uid: string, p: Omit<Presence, 'uid' | 'heartbeat'>) {
@@ -151,6 +165,7 @@ export function watchAlerts(cb: (a: AdminAlert[]) => void) {
   return onSnapshot(query(collection(db, 'adminAlerts'), orderBy('createdAt', 'desc'), limit(200)), (s) =>
     cb(s.docs.map((d) => ({ ...(d.data() as AdminAlert), id: d.id }))));
 }
+export const markRemindedAt = (uid: string) => updateDoc(doc(db, 'users', uid), { lastRemindedAt: Date.now() });
 export const markAlertRead = (id: string) => updateDoc(doc(db, 'adminAlerts', id), { read: true });
 
 export async function listAttempts(uid: string, n = 30): Promise<Attempt[]> {

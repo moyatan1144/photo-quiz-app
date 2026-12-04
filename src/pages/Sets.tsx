@@ -32,7 +32,7 @@ export default function Sets() {
         <div key={s.id} className="card">
           <button className="row between plain" onClick={() => toggle(s.id)}>
             <span><span className="tag">{s.subject}</span> {s.title}</span>
-            <span className="muted small">次回 {s.nextDue.slice(5).replace('-', '/')}</span>
+            <span className="muted small">{(s.activeCount ?? 1) > 0 ? `次回 ${s.nextDue.slice(5).replace('-', '/')}` : '全問 苦手リストへ'}</span>
           </button>
           {open === s.id && (
             <div className="stack">
@@ -46,7 +46,7 @@ export default function Sets() {
                 ))}
               </ol>
               <div className="row">
-                <Link className="btn" to={`/test/review/${s.id}`}>今すぐ解く</Link>
+                {(s.activeCount ?? 1) > 0 && <Link className="btn" to={`/test/review/${s.id}`}>今すぐ解く</Link>}
                 <button className="btn danger" onClick={() => remove(s)}>削除</button>
               </div>
             </div>

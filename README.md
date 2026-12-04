@@ -1,7 +1,7 @@
 # 写真一問一答
 
 問題を写真に撮る → AIが読み取り → 問題化したいものを選んで一問一答に → 間隔をあけて復習するスマホ向けWebアプリ（PWA）。
-先生（管理者）は生徒の実施状況・未実施をリアルタイムで確認できます。
+教室アカウント（管理者）では、未実施の生徒の一覧・いま実施中の生徒をリアルタイムで確認し、ボタンひとつで生徒のスマホに通知を送れます。
 
 - 要件：[docs/REQUIREMENTS.md](docs/REQUIREMENTS.md)
 - 設計：[docs/DESIGN.md](docs/DESIGN.md)
@@ -16,6 +16,7 @@
 | データ | Cloud Firestore（写真も圧縮して保存） |
 | スマホ通知 | Firebase Cloud Messaging（Web Push） |
 | 定時通知 | GitHub Actions（毎時実行 → `scripts/notify.mjs`） |
+| 管理者からの即時通知 | Cloudflare Workers 無料プラン（`worker/`、カード登録不要） |
 | 写真→問題 | Gemini API 無料枠（未設定なら手入力） |
 | 公開 | Firebase Hosting |
 
@@ -60,19 +61,41 @@ firebase deploy         # Hosting と Firestore ルール
 `.github/workflows/notify.yml` が毎時動き、日本時間で判定して通知します。
 Actions タブから手動実行（時刻指定・送信なしのドライラン）もできます。
 
-### 6. 先生を管理者にする
-先生が一度ログインしたあと：
+### 6. 教室アカウント（管理者）を作る
+教室で共有するアカウントを **メールアドレス登録** で1つ作り（例：`classroom@…`）、一度ログインしたあと：
 ```bash
-FIREBASE_SERVICE_ACCOUNT="$(cat service-account.json)" node scripts/set-admin.mjs teacher@example.com
+FIREBASE_SERVICE_ACCOUNT="$(cat service-account.json)" node scripts/set-admin.mjs classroom@example.com
 ```
 （Firestore コンソールで `users/{uid}.role` を `admin` に書き換えても可）
+このアカウントには何台の端末からでも同時にログインできます。
 
-### 7. 数値の調整
+### 7. 管理者の「通知」ボタン（Cloudflare Workers・無料）
+1. https://dash.cloudflare.com でアカウント作成（無料、カード不要）
+2. `worker/wrangler.toml` の `FIREBASE_PROJECT_ID` と `ALLOWED_ORIGINS`（アプリの公開URL）を書き換え
+3. デプロイ：
+```bash
+cd worker
+```
+```bash
+npx wrangler login
+```
+```bash
+npx wrangler secret put SERVICE_ACCOUNT
+```
+（サービスアカウントJSONの中身を貼り付け）
+```bash
+npx wrangler deploy
+```
+4. 表示された URL（`https://photo-quiz-push.<名前>.workers.dev`）を `.env` の `VITE_PUSH_API_URL` に入れて、アプリを再ビルド・デプロイ
+
+Worker は「ログイン中の教室アカウントからのリクエストか」を確認してから送信します。
+
+### 8. 数値の調整
 Firestore に `config/app` ドキュメントを作ると既定値を上書きできます（`src/lib/config.ts` 参照）。
-例：`{ "intervals": [1, 3, 7, 14, 30], "passRate": 0.7, "adminAlertHour": 21 }`
+例：`{ "intervals": [1, 3, 7, 14, 30], "passRate": 0.7, "weakThreshold": 5, "maxNotifyPerSet": 5 }`
 
 ## 開発
 ```bash
-npm test        # 復習スケジュール等の単体テスト
+npm test        # 復習スケジュール・通知サーバー等の単体テスト
 npm run build
 ```

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../auth';
-import { listQuestions, listSets } from '../lib/db';
+import { isActiveSet, listQuestions, listSets } from '../lib/db';
 import { todayJST, weekdayOf } from '../lib/date';
 import { isDue } from '../lib/srs';
 import type { QuizSet } from '../lib/types';
@@ -19,7 +19,7 @@ export default function Home() {
 
   useEffect(() => {
     if (!user) return;
-    listSets(user.uid).then(setSets);
+    listSets(user.uid).then((all) => setSets(all.filter(isActiveSet)));
     listQuestions(user.uid).then((qs) => {
       setWeeklyCount(qs.filter((q) => q.missCount >= config.weeklyMinMiss).length);
       setWeakCount(qs.filter((q) => q.weak).length);

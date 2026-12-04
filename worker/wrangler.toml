@@ -1,0 +1,11 @@
+name = "photo-quiz-push"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+
+[vars]
+FIREBASE_PROJECT_ID = "your-project-id"
+# アプリの公開URL（カンマ区切りで複数可）
+ALLOWED_ORIGINS = "https://your-project-id.web.app,https://your-project-id.firebaseapp.com"
+
+# サービスアカウントJSONは秘密情報として登録（ファイルに書かない）：
+#   npx wrangler secret put SERVICE_ACCOUNT

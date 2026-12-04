@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { doc, getDoc } from 'firebase/firestore';
 import { db } from '../firebase';
-import { listAttempts, listSets } from '../lib/db';
+import { isActiveSet, listAttempts, listSets } from '../lib/db';
+import { remindAvailable, sendRemind } from '../lib/remind';
 import { formatDuration, todayJST } from '../lib/date';
 import type { Attempt, QuizSet, UserDoc } from '../lib/types';
 
@@ -14,6 +15,7 @@ export default function AdminStudent() {
   const [sets, setSets] = useState<QuizSet[]>([]);
   const [atts, setAtts] = useState<Attempt[]>([]);
   const today = todayJST();
+  const [info, setInfo] = useState('');
 
   useEffect(() => {
     getDoc(doc(db, 'users', uid)).then((s) => setU(s.data() as UserDoc));
@@ -22,12 +24,19 @@ export default function AdminStudent() {
   }, [uid]);
 
   if (!u) return <p className="muted">読み込み中…</p>;
-  const due = sets.filter((s) => s.nextDue <= today);
+  const due = sets.filter((s) => isActiveSet(s) && s.nextDue <= today);
   return (
     <div className="stack">
       <Link to="/admin" className="link small">← 一覧へ</Link>
       <h1>{u.displayName}</h1>
       <p className="small muted">{u.email}・通知 {u.notifyHours?.join('時, ')}時・端末{u.fcmTokens?.length ?? 0}台</p>
+      {(u.fcmTokens?.length ?? 0) > 0 && remindAvailable && (
+        <button className="btn" onClick={async () => {
+          try { const [r] = await sendRemind([uid]); setInfo(r.sent ? '通知を送りました' : '届けられる端末がありません'); }
+          catch (e: any) { setInfo(e.message); }
+        }}>🔔 この生徒に通知を送る</button>
+      )}
+      {info && <p className="small">{info}</p>}
       <section className="card">
         <h2>今日の復習（{due.length}セット）</h2>
         <ul className="list">

@@ -1,12 +1,13 @@
 import {
-  collection, doc, getDoc, getDocs, setDoc, updateDoc, addDoc, query, where, writeBatch,
+  collection, doc, getDoc, getDocs, setDoc, updateDoc, addDoc, deleteDoc, query, where, writeBatch,
   onSnapshot, orderBy, limit, arrayUnion, increment,
 } from 'firebase/firestore';
 import { db } from '../firebase';
 import { AppConfig, DEFAULT_CONFIG } from './config';
 import { todayJST } from './date';
 import { applyAnswer, initialSchedule, nextSchedule } from './srs';
-import type { Attempt, Presence, Question, QuizSet, UserDoc, AdminAlert, TestType } from './types';
+import type { Attempt, Presence, Question, QuizSet, UserDoc, AdminAlert, TestType, StudyEvent, DailyRecord, IntensityLog } from './types';
+import { levelOf, rescheduleSet } from '../shared/levels.js';
 
 const setsCol = (uid: string) => collection(db, 'users', uid, 'sets');
 const qCol = (uid: string) => collection(db, 'users', uid, 'questions');
@@ -178,4 +179,57 @@ export async function reportAbortToAdmin(uid: string, name: string, type: TestTy
   await addDoc(collection(db, 'adminAlerts'), {
     uid, name, day: todayJST(), kind: 'aborted', dueCount: 0, createdAt: Date.now(), read: false, testType: type,
   });
+}
+
+// ---- テスト週間・入試 ----
+const evCol = (uid: string) => collection(db, 'users', uid, 'events');
+export async function listEvents(uid: string): Promise<StudyEvent[]> {
+  const snap = await getDocs(query(evCol(uid), orderBy('start')));
+  return snap.docs.map((d) => ({ ...(d.data() as StudyEvent), id: d.id }));
+}
+export const addEvent = (uid: string, e: Omit<StudyEvent, 'id' | 'createdAt'>) =>
+  addDoc(evCol(uid), { ...e, createdAt: Date.now() });
+export const removeEvent = (uid: string, id: string) => deleteDoc(doc(evCol(uid), id));
+
+// ---- 習慣データ ----
+export async function listDaily(uid: string, from: string, to: string): Promise<DailyRecord[]> {
+  const snap = await getDocs(query(collection(db, 'users', uid, 'daily'), where('day', '>=', from), where('day', '<=', to), orderBy('day')));
+  return snap.docs.map((d) => d.data() as DailyRecord);
+}
+
+// ---- 暗記の強度 ----
+export async function listIntensityLog(uid: string, n = 30): Promise<IntensityLog[]> {
+  const snap = await getDocs(query(collection(db, 'users', uid, 'intensityLog'), orderBy('at', 'desc'), limit(n)));
+  return snap.docs.map((d) => ({ ...(d.data() as IntensityLog), id: d.id }));
+}
+
+/** 管理者が強度を決める（固定期限つき）。履歴を残し、問題セットの次回日を新しい強度で引き直す */
+export async function setIntensityByAdmin(
+  uid: string, cfg: AppConfig & { levels?: Record<number, unknown> }, prevLevel: number | null,
+  level: number, reason: string, lockedUntil: string | null,
+) {
+  const today = todayJST();
+  const intensity = { level, source: 'admin' as const, reason, decidedAt: Date.now(), lockedUntil };
+  await updateDoc(doc(db, 'users', uid), { intensity });
+  await addDoc(collection(db, 'users', uid, 'intensityLog'), {
+    at: Date.now(), day: today, level, prevLevel, source: 'admin', reason, lockedUntil,
+  });
+  if (prevLevel !== level) await rescheduleAll(uid, levelOf(cfg.levels, level).intervals);
+}
+
+/** 固定を外して AI の判断に戻す（翌日の集計から反映） */
+export async function unlockIntensity(uid: string) {
+  await updateDoc(doc(db, 'users', uid), { 'intensity.lockedUntil': null, 'intensity.source': 'rule' });
+}
+
+export async function rescheduleAll(uid: string, intervals: number[]) {
+  const today = todayJST();
+  const sets = await listSets(uid);
+  const batch = writeBatch(db);
+  for (const s of sets) {
+    const nd = rescheduleSet(s, intervals, today, todayJST(s.createdAt));
+    if (nd !== s.nextDue) batch.update(doc(setsCol(uid), s.id), { nextDue: nd });
+  }
+  await batch.commit();
+  await refreshSummary(uid, false);
 }

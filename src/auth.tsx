@@ -4,6 +4,7 @@ import { auth } from './firebase';
 import { ensureUser, loadConfig } from './lib/db';
 import { AppConfig, DEFAULT_CONFIG } from './lib/config';
 import type { UserDoc } from './lib/types';
+import { levelOf } from './shared/levels.js';
 import { listenForeground, refreshToken } from './lib/push';
 
 interface Ctx {
@@ -30,7 +31,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       loadConfig(),
     ]);
     setUser(doc);
-    setConfig(cfg);
+    // 生徒の暗記強度に合わせて間隔・合格ラインを差し替える
+    const lv = levelOf((cfg as any).levels, doc.intensity?.level ?? 3);
+    setConfig({ ...cfg, intervals: lv.intervals, passRate: lv.passRate });
   }
 
   useEffect(

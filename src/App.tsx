@@ -11,6 +11,7 @@ const Test = lazy(() => import('./pages/Test'));
 const Weak = lazy(() => import('./pages/Weak'));
 const Settings = lazy(() => import('./pages/Settings'));
 const Admin = lazy(() => import('./pages/Admin'));
+const CalendarPage = lazy(() => import('./pages/CalendarPage'));
 const AdminStudent = lazy(() => import('./pages/AdminStudent'));
 import InstallGuide from './components/InstallGuide';
 
@@ -43,6 +44,7 @@ function Shell() {
           <Route path="/setup/:type" element={<TestSetup />} />
           <Route path="/test/:type" element={<Test />} />
           <Route path="/test/:type/:setId" element={<Test />} />
+          <Route path="/calendar" element={<CalendarPage />} />
           <Route path="/settings" element={<Settings />} />
           <Route path="/admin" element={isAdmin ? <Admin /> : <Navigate to="/" />} />
           <Route path="/admin/student/:uid" element={isAdmin ? <AdminStudent /> : <Navigate to="/" />} />

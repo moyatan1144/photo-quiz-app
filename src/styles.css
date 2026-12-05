@@ -102,3 +102,44 @@ label.row { flex-direction: row; align-items: center; gap: 0.5rem; }
 .grow { flex: 1; min-width: 0; }
 .btn.small-btn { padding: 0.5rem 0.8rem; font-size: 0.85rem; white-space: nowrap; }
 textarea { resize: vertical; }
+
+/* 4週間カレンダー */
+.cal { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 0.6rem; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+.cal-wd { text-align: center; font-size: 0.7rem; color: var(--muted); padding: 0.2rem 0; }
+.cal-day { position: relative; min-height: 3.4rem; border-radius: 6px; background: #f8fafc; padding: 0.15rem; display: flex; flex-direction: column; align-items: center; gap: 1px; overflow: hidden; }
+.cal-day.today { outline: 2px solid var(--primary); background: #eff6ff; }
+.cal-day.test { background: #fef3c7; }
+.cal-day.exam { background: #fee2e2; }
+.cal-num { font-size: 0.7rem; color: var(--muted); }
+.cal-mark { font-size: 0.95rem; font-weight: 700; line-height: 1; }
+.cal-mark.mid { color: var(--accent); }
+.cal-due { display: inline-block; min-width: 1.1rem; text-align: center; font-size: 0.65rem; background: var(--primary); color: #fff; border-radius: 999px; padding: 0 0.25rem; }
+.cal-ev { font-size: 0.55rem; line-height: 1.1; text-align: center; color: #92400e; word-break: break-all; }
+.cal-legend { margin: 0.4rem 0 0; }
+.legend-test { background: #fef3c7; padding: 0 0.3rem; border-radius: 4px; }
+.legend-exam { background: #fee2e2; padding: 0 0.3rem; border-radius: 4px; }
+.tag.exam { background: #fee2e2; color: #991b1b; }
+
+/* 暗記モード */
+.intensity { display: flex; gap: 0.7rem; align-items: center; padding: 0.7rem 0.9rem; border-radius: 14px; background: #f1f5f9; }
+.intensity.lv4 { background: #fef3c7; }
+.intensity.lv5 { background: #fee2e2; }
+.intensity.lv1, .intensity.lv2 { background: #ecfdf5; }
+.lv-bars { display: flex; gap: 2px; align-items: flex-end; }
+.lv-bars i { width: 5px; background: #cbd5e1; border-radius: 2px; }
+.lv-bars i:nth-child(1) { height: 8px; } .lv-bars i:nth-child(2) { height: 12px; } .lv-bars i:nth-child(3) { height: 16px; } .lv-bars i:nth-child(4) { height: 20px; } .lv-bars i:nth-child(5) { height: 24px; }
+.lv-bars i.on { background: var(--primary); }
+
+/* スコア */
+.score-badge { display: inline-block; min-width: 2.4rem; text-align: center; font-weight: 700; border-radius: 8px; padding: 0.1rem 0.3rem; font-size: 0.85rem; background: #dcfce7; color: #166534; }
+.score-badge.low { background: #fee2e2; color: #991b1b; }
+.score-badge.none { background: #f1f5f9; color: var(--muted); }
+.bars { display: flex; gap: 3px; align-items: flex-end; height: 60px; }
+.bars div { flex: 1; background: var(--primary); border-radius: 3px 3px 0 0; min-height: 2px; }
+.bars div.low { background: var(--ng); }
+.bars div.none { background: var(--line); }
+table.habit { width: 100%; border-collapse: collapse; font-size: 0.78rem; }
+table.habit th, table.habit td { padding: 0.35rem 0.2rem; border-bottom: 1px solid var(--line); text-align: center; }
+.scroll-x { overflow-x: auto; }
+.center-text { text-align: center; width: auto; }

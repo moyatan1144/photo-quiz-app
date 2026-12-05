@@ -17,12 +17,37 @@ service cloud.firestore {
       allow read: if isSelf(uid) || isAdmin();
       // 自分で作るときは必ず生徒。role は自分では変えられない（管理者化はコンソールかスクリプトで）
       allow create: if isSelf(uid) && request.resource.data.role == 'student';
-      allow update: if (isSelf(uid) && request.resource.data.role == resource.data.role) || isAdmin();
+      // 生徒は role・強度・スコア・AI提案を自分で変えられない
+      allow update: if (isSelf(uid) && !request.resource.data.diff(resource.data).affectedKeys()
+                          .hasAny(['role', 'intensity', 'score', 'scoreDay', 'aiSuggestion', 'lastRemindedAt']))
+                    || isAdmin();
       allow delete: if isAdmin();
 
-      match /{sub=**} {
+      // 生徒が書くもの（問題セットは強度変更の引き直しで管理者も書く）
+      match /sets/{id} {
+        allow read: if isSelf(uid) || isAdmin();
+        allow write: if isSelf(uid) || isAdmin();
+      }
+      match /questions/{id} {
         allow read: if isSelf(uid) || isAdmin();
         allow write: if isSelf(uid);
+      }
+      match /attempts/{id} {
+        allow read: if isSelf(uid) || isAdmin();
+        allow create: if isSelf(uid);
+      }
+      // テスト週間・入試：生徒も管理者も入力できる
+      match /events/{id} {
+        allow read, write: if isSelf(uid) || isAdmin();
+      }
+      // 習慣データ・強度の履歴：生徒は見るだけ（集計スクリプトと管理者が書く）
+      match /daily/{id} {
+        allow read: if isSelf(uid) || isAdmin();
+        allow write: if isAdmin();
+      }
+      match /intensityLog/{id} {
+        allow read: if isSelf(uid) || isAdmin();
+        allow create: if isAdmin();
       }
     }
 

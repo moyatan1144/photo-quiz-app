@@ -20,6 +20,13 @@ export interface UserDoc {
   };
   /** 管理者が最後に通知を送った時刻 */
   lastRemindedAt?: number;
+  /** 実施スコア（毎日の集計で更新） */
+  score?: number | null;
+  scoreDay?: string;
+  /** 暗記の強度 */
+  intensity?: Intensity;
+  /** AI の最新の提案（管理者が固定している間も記録） */
+  aiSuggestion?: { level: number; reason: string; day: string; source: 'ai' | 'rule' };
 }
 
 export interface QuizSet {
@@ -84,8 +91,60 @@ export interface AdminAlert {
   uid: string;
   name: string;
   day: string;
-  kind: 'aborted';
+  kind: 'aborted' | 'low_score';
+  score?: number;
   dueCount: number;
   createdAt: number;
   read: boolean;
+}
+
+export interface Intensity {
+  level: number;
+  source: 'ai' | 'rule' | 'admin';
+  reason: string;
+  decidedAt: number;
+  /** 管理者が固定した場合、この日まで AI は変更しない */
+  lockedUntil?: string | null;
+}
+
+export interface IntensityLog {
+  id?: string;
+  at: number;
+  day: string;
+  level: number;
+  prevLevel: number | null;
+  source: 'ai' | 'rule' | 'admin';
+  reason: string;
+  lockedUntil?: string | null;
+  features?: Record<string, unknown>;
+}
+
+/** 1日1件の習慣データ（毎日の集計で作成） */
+export interface DailyRecord {
+  day: string;
+  dueSets: number;
+  doneSets: number;
+  sessions: number;
+  aborted: number;
+  answered: number;
+  correct: number;
+  accuracy: number | null;
+  studySec: number;
+  studyHours: number[];
+  overdueSets: number;
+  weakCount: number;
+  score: number | null;
+  level: number;
+}
+
+export interface StudyEvent {
+  id: string;
+  type: 'test' | 'exam';
+  title: string;
+  start: string;
+  end: string;
+  targetScore?: number | null;
+  memo?: string;
+  createdBy: 'student' | 'admin';
+  createdAt: number;
 }

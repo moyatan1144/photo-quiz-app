@@ -7,6 +7,7 @@ import { isDue } from '../lib/srs';
 import type { QuizSet } from '../lib/types';
 import { isStandalone } from '../lib/pwa';
 import { openInstallGuide } from '../components/InstallGuide';
+import IntensityBadge from '../components/IntensityBadge';
 
 const WD = ['日', '月', '火', '水', '木', '金', '土'];
 
@@ -38,6 +39,8 @@ export default function Home() {
         <h1>今日の復習</h1>
         {!isStandalone() && <button className="chip" onClick={openInstallGuide}>＋ホーム画面に追加</button>}
       </header>
+
+      {user && <Link to="/calendar"><IntensityBadge user={user} /></Link>}
 
       {isWeeklyDay && weeklyCount > 0 && (
         <Link to="/setup/weekly" className="card accent">
@@ -83,6 +86,7 @@ export default function Home() {
         </section>
       )}
 
+      <Link to="/calendar" className="card row between"><span>📅 カレンダー・テストの予定</span><span className="muted">›</span></Link>
       <div className="grid2">
         <Link to="/setup/weekly" className="card small-card">まとめテスト<br /><b>{weeklyCount}問</b></Link>
         <Link to="/weak" className="card small-card">苦手リスト<br /><b>{weakCount}問</b></Link>

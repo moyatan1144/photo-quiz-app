@@ -8,7 +8,11 @@ on:
         description: '日本時間の何時として実行するか（テスト用・空なら現在時刻）'
         required: false
       dry_run:
-        description: '1 なら送信せずログだけ'
+        description: '1 なら送信・保存せずログだけ'
+        required: false
+        default: '0'
+      force_daily:
+        description: '1 なら日次集計（習慣データ・スコア・強度）をもう一度実行'
         required: false
         default: '0'
 
@@ -39,3 +43,5 @@ jobs:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           FORCE_HOUR: ${{ inputs.force_hour }}
           DRY_RUN: ${{ inputs.dry_run }}
+          FORCE_DAILY: ${{ inputs.force_daily }}
+          GEMINI_SERVER_API_KEY: ${{ secrets.GEMINI_SERVER_API_KEY }}

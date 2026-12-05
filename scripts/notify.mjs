@@ -3,6 +3,7 @@
 // - 同じ問題セットの未実施通知は maxNotifyPerSet 回まで（実施するとリセット）
 import { FieldValue } from 'firebase-admin/firestore';
 import { db, messaging } from './admin.mjs';
+import { runDaily } from './daily.mjs';
 
 const DEFAULTS = { maxNotifyPerSet: 5, weeklyMinMiss: 2, weeklyDay: 0, defaultNotifyHours: [7, 19] };
 const JST = 9 * 3600 * 1000;
@@ -15,6 +16,9 @@ const DRY = process.env.DRY_RUN === '1';
 const cfgSnap = await db.doc('config/app').get();
 const cfg = { ...DEFAULTS, ...(cfgSnap.exists ? cfgSnap.data() : {}) };
 console.log(`JST ${today} ${hour}時 (曜日${weekday}) dry=${DRY}`);
+
+// 1日1回の集計（その日最初の実行で。実行が遅れても取りこぼさない）
+await runDaily({ today, dry: DRY, force: process.env.FORCE_DAILY === '1' });
 
 async function push(tokens, data) {
   if (!tokens?.length) return { sent: 0, invalid: [] };

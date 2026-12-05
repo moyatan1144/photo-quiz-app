@@ -6,7 +6,8 @@
 |---|---|---|
 | Firebase ウェブ設定・VAPID 公開鍵・通知サーバーURL | `.env.production`（リポジトリにコミット） | いいえ（アプリに埋め込まれて公開される値） |
 | サービスアカウント JSON | GitHub Secrets `FIREBASE_SERVICE_ACCOUNT` | **はい** |
-| Gemini API キー | GitHub Secrets `GEMINI_API_KEY` | はい（リファラー制限もかける） |
+| Gemini API キー（写真読み取り用） | GitHub Secrets `GEMINI_API_KEY` | はい（リファラー制限もかける） |
+| Gemini API キー（毎日の強度判断用） | GitHub Secrets `GEMINI_SERVER_API_KEY` | はい（制限なしの別キー） |
 | Cloudflare トークン・アカウントID | GitHub Secrets `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` | はい |
 
 秘密の値はチャットやファイルに貼らず、GitHub の
@@ -41,6 +42,10 @@
 1. https://aistudio.google.com/apikey でキー作成 → GitHub Secrets `GEMINI_API_KEY`
 2. https://console.cloud.google.com/apis/credentials でそのキーを開き、
    「アプリケーションの制限」→ ウェブサイト → `https://<プロジェクトID>.web.app/*` と `https://<プロジェクトID>.firebaseapp.com/*`
+
+### 強度のAI判断（任意）
+3. もう1つキーを作り（制限はかけない）、GitHub Secrets `GEMINI_SERVER_API_KEY` に登録
+   → 毎日0時ごろの集計で AI が暗記の強度を判断（無ければルールで判断）
 
 ## ステップ6（あとで）：管理者の通知ボタン（Cloudflare）
 1. https://dash.cloudflare.com でアカウント作成（無料）

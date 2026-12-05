@@ -26,7 +26,12 @@
 | `users/{uid}/attempts/{id}` | 受験記録：type(review/weekly/weak)・score・durationSec・timeAttack・aborted・day |
 | `presence/{uid}` | 実施中表示：status(testing/idle)・label・progress・heartbeat |
 | `adminAlerts/{id}` | テスト中断の記録：kind(aborted)・day・read |
-| `config/app` | 調整値（間隔・合格ライン・閾値・時刻） |
+| `users/{uid}/daily/{YYYY-MM-DD}` | 習慣データ（日次集計が作成、生徒は読むだけ） |
+| `users/{uid}/events/{id}` | テスト週間・入試：type(test/exam)・title・start・end・targetScore |
+| `users/{uid}/intensityLog/{id}` | 暗記強度の変更履歴：level・prevLevel・source(ai/rule/admin)・reason・判断材料 |
+| `users/{uid}` の追加項目 | score・scoreDay・scoreParts・intensity{level,source,reason,lockedUntil}・aiSuggestion |
+| `config/app` | 調整値（間隔・合格ライン・閾値・時刻・levels・score） |
+| `config/state` | 日次集計の実行日 |
 
 日付はすべて日本時間の `YYYY-MM-DD` 文字列（端末の時刻設定の影響を受けない）。
 
@@ -45,6 +50,18 @@
 - テスト中は下のタブバーを出さない
 - 中断も受験記録（aborted）に残し、1問以上答えていたら管理者通知（kind: aborted）
 - 実施中は presence を 20秒ごと＋回答ごとに更新。管理者画面は heartbeat が2分以内の人を「実施中」と表示
+
+## 日次集計（`scripts/daily.mjs`、毎時スクリプトの中でその日最初の実行時に1回）
+1. 前日の受験記録から習慣データを作成（予定セット＝前日に解いたセット＋前日終了時点の未実施）
+2. 直近14日でスコア計算（`src/shared/score.js`）。基準を割った日は `adminAlerts`（kind: low_score）＋管理者にプッシュ
+3. 判断材料（スコア・正答率・学習日数・たまり・苦手数・次のテスト/入試までの日数・目標点）を Gemini にまとめて送り、Lv1〜5 と理由を受け取る（20人ずつ）。キーが無い・失敗したらルール（`ruleLevel`）
+4. 管理者が固定中なら `aiSuggestion` に記録するだけ。変わったら intensity 更新・履歴追加・問題セットの次回日を引き直し（`rescheduleSet`）
+- 共通ロジックは `src/shared/*.js`（アプリとスクリプトの両方から読む）
+- サーバー側の Gemini キーは `GEMINI_SERVER_API_KEY`（リファラー制限なし。ブラウザ用とは別に作る）
+
+## 検証
+- `npx firebase emulators:exec --only firestore --project demo-pqa "node scripts/emulator-check.mjs"`：日次集計
+- `scripts/rules-check.mjs`：セキュリティルール（13項目）
 
 ## 通知
 ### 定時（`scripts/notify.mjs`、GitHub Actions 毎時）

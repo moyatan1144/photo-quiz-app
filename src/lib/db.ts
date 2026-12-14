@@ -5,8 +5,9 @@ import {
 import { db } from '../firebase';
 import { AppConfig, DEFAULT_CONFIG } from './config';
 import { todayJST } from './date';
-import { applyAnswer, initialSchedule, nextSchedule } from './srs';
-import type { Attempt, Presence, Question, QuizSet, UserDoc, AdminAlert, TestType, StudyEvent, DailyRecord, IntensityLog } from './types';
+import { applyAnswer } from './srs';
+import { initialFor, isActive, scheduleAfter } from '../shared/modes.js';
+import type { SetMode, Attempt, Presence, Question, QuizSet, UserDoc, AdminAlert, TestType, StudyEvent, DailyRecord, IntensityLog } from './types';
 import { levelOf, rescheduleSet } from '../shared/levels.js';
 
 const setsCol = (uid: string) => collection(db, 'users', uid, 'sets');
@@ -56,21 +57,24 @@ export async function listQuestions(uid: string, filter?: { setId?: string; weak
   if (filter?.setId) conds.push(where('setId', '==', filter.setId));
   if (filter?.weak !== undefined) conds.push(where('weak', '==', filter.weak));
   const snap = await getDocs(query(qCol(uid), ...conds));
-  return snap.docs.map((d) => ({ ...(d.data() as Question), id: d.id }));
+  // テスト前用の期間が終わった問題は出さない
+  return snap.docs.map((d) => ({ ...(d.data() as Question), id: d.id })).filter((q) => !q.archived);
 }
 
 export async function createSet(
   uid: string, cfg: AppConfig,
-  input: { title: string; subject: string; image?: string; items: { question: string; answer: string }[] },
+  input: { title: string; subject: string; image?: string; mode: SetMode; testDay?: string; items: { question: string; answer: string }[] },
 ): Promise<string> {
   const today = todayJST();
-  const sched = initialSchedule(today, cfg);
+  const sched = initialFor(input.mode, today, cfg.intervals, input.testDay);
   const setRef = doc(setsCol(uid));
   const batch = writeBatch(db);
   const set: Omit<QuizSet, 'id'> = {
     title: input.title, subject: input.subject, createdAt: Date.now(),
     stage: sched.stage, nextDue: sched.nextDue, lastScore: null, lastDoneDay: null,
-    reviewCount: 0, notifyCount: 0, activeCount: input.items.length, ...(input.image ? { image: input.image } : {}),
+    reviewCount: 0, notifyCount: 0, activeCount: input.items.length, mode: input.mode,
+    ...(input.mode === 'pretest' && input.testDay ? { testDay: input.testDay } : {}),
+    ...(input.image ? { image: input.image } : {}),
   };
   batch.set(setRef, set);
   for (const it of input.items) {
@@ -102,6 +106,7 @@ export async function saveResult(
   const today = todayJST();
   const batch = writeBatch(db);
   const becameWeak = new Set<string>();
+  const result = { becameWeak: 0, graduated: false };
   for (const q of questions) {
     if (!(q.id in results)) continue;
     const st = applyAnswer(q, results[q.id], cfg);
@@ -109,18 +114,21 @@ export async function saveResult(
     batch.update(doc(qCol(uid), q.id), { ...st });
   }
   if (set && attempt.type === 'review') {
-    const sched = nextSchedule(set, attempt.score, today, cfg);
+    const { finished, ...sched } = scheduleAfter(set, attempt.score, today, cfg.intervals, cfg.passRate);
     // 苦手リストに入った問題は普段の復習から外す
     const all = await listQuestions(uid, { setId: set.id });
     const activeCount = all.filter((q) => !q.weak && !becameWeak.has(q.id)).length;
     batch.update(doc(setsCol(uid), set.id), {
       ...sched, lastScore: attempt.score, lastDoneDay: today, reviewCount: increment(1), notifyCount: 0, activeCount,
+      ...(sched.graduated ? { graduatedAt: today } : {}),
     });
+    result.graduated = sched.graduated;
   }
   batch.set(doc(collection(db, 'users', uid, 'attempts')), { ...attempt, day: today });
   await batch.commit();
   await refreshSummary(uid, true);
-  return { becameWeak: becameWeak.size };
+  result.becameWeak = becameWeak.size;
+  return result;
 }
 
 export async function recordAbort(uid: string, attempt: Omit<Attempt, 'id' | 'day'>) {
@@ -144,7 +152,7 @@ export async function refreshSummary(uid: string, attempted: boolean) {
 }
 
 /** 苦手以外の問題が残っているセットだけが普段の復習対象（古いデータは activeCount 無し） */
-export const isActiveSet = (s: QuizSet) => (s.activeCount ?? 1) > 0;
+export const isActiveSet = (s: QuizSet) => isActive(s, todayJST());
 
 // ---- リアルタイム実施状況 ----
 export async function setPresence(uid: string, p: Omit<Presence, 'uid' | 'heartbeat'>) {

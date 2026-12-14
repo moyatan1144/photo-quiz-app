@@ -1,9 +1,10 @@
 // 毎時実行：生徒が決めた時刻に、未実施の復習をリマインド
-// - 苦手リストだけになった問題セット（activeCount 0）は対象外
+// - 苦手リストだけになった・覚えた（日頃用）・期間が終わった（テスト前用）問題セットは対象外
 // - 同じ問題セットの未実施通知は maxNotifyPerSet 回まで（実施するとリセット）
 import { FieldValue } from 'firebase-admin/firestore';
 import { db, messaging } from './admin.mjs';
 import { runDaily } from './daily.mjs';
+import { isActive } from '../src/shared/modes.js';
 
 const DEFAULTS = { maxNotifyPerSet: 5, weeklyMinMiss: 2, weeklyDay: 0, defaultNotifyHours: [7, 19] };
 const JST = 9 * 3600 * 1000;
@@ -42,7 +43,7 @@ for (const u of users.docs) {
   const dueSnap = await u.ref.collection('sets').where('nextDue', '<=', today).get();
   const target = dueSnap.docs.filter((s) => {
     const d = s.data();
-    return (d.activeCount ?? 1) > 0 && (d.notifyCount ?? 0) < cfg.maxNotifyPerSet;
+    return isActive(d, today) && (d.notifyCount ?? 0) < cfg.maxNotifyPerSet;
   });
 
   const messages = [];

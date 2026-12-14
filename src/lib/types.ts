@@ -8,6 +8,9 @@ export interface UserDoc {
   notifyHours: number[];
   fcmTokens: string[];
   installed: boolean;
+  /** 学年（中1=7…高3=12、0=その他）と、それを設定した年度。4月に自動で進級 */
+  grade?: number;
+  gradeYear?: number;
   createdAt: number;
   lastActiveAt: number;
   /** 管理者一覧用の要約（各テスト後に更新） */
@@ -44,7 +47,18 @@ export interface QuizSet {
   notifyCount: number;
   /** 苦手リスト以外の問題数。0 になったら普段の復習から外れる */
   activeCount: number;
+  /** モード：日頃用／テスト前用／受験用（古いデータは日頃用） */
+  mode?: SetMode;
+  /** テスト前用：テスト日（この日が終わったら消える） */
+  testDay?: string;
+  /** 日頃用：覚えた（以降は復習に出ない） */
+  graduated?: boolean;
+  graduatedAt?: string;
+  /** テスト前用：期間が終わった */
+  archived?: boolean;
 }
+
+export type SetMode = 'daily' | 'pretest' | 'exam';
 
 export interface Question {
   id: string;
@@ -56,6 +70,8 @@ export interface Question {
   correctCount: number;
   weak: boolean;
   createdAt: number;
+  /** テスト前用の期間が終わった問題（まとめテスト・苦手からも外す） */
+  archived?: boolean;
 }
 
 export type TestType = 'review' | 'weekly' | 'weak';

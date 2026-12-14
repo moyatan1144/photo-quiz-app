@@ -29,6 +29,11 @@ async function seed() {
   for (let i = 1; i <= 13; i++) {
     await b.collection('daily').doc(addDays(y, -i)).set({ day: addDays(y, -i), dueSets: 2, doneSets: i % 3 === 0 ? 2 : 0, sessions: i % 3 === 0 ? 1 : 0, aborted: 0 });
   }
+  // テスト前用：テスト日（12/09）が終わった → 12/10 の集計で消える。12/09 は予定に数える
+  await b.collection('sets').doc('pre').set({ title: 'P', mode: 'pretest', testDay: y, stage: 1, nextDue: y, lastDoneDay: null, createdAt: ts('2026-12-05', 10), activeCount: 2 });
+  await b.collection('questions').doc('pq').set({ setId: 'pre', question: 'q', answer: 'a', missCount: 2, correctCount: 0, weak: false });
+  // 日頃用で覚えたものは対象外
+  await b.collection('sets').doc('grad').set({ title: 'G', mode: 'daily', graduated: true, stage: 4, nextDue: '2026-12-01', createdAt: ts('2026-10-01', 10), activeCount: 2 });
   // 苦手だけになったセットは対象外
   await b.collection('sets').doc('weakonly').set({ title: 'W', stage: 0, nextDue: '2026-12-01', lastDoneDay: null, createdAt: ts('2026-11-25', 10), activeCount: 0 });
 }
@@ -54,7 +59,10 @@ assert.equal(glog.docs[0].data().prevLevel, 3);
 
 const lazy = (await db.doc('users/lazy').get()).data();
 const ld = (await db.doc(`users/lazy/daily/${y}`).get()).data();
-assert.equal(ld.dueSets, 4, 'サボり：12/09以前が期限の4セット（苦手だけのセットは除外）');
+assert.equal(ld.dueSets, 5, 'サボり：12/09以前が期限の4セット＋テスト前用（苦手だけ・覚えたは除外）');
+assert.equal((await db.doc('users/lazy/sets/pre').get()).data().archived, true, 'テスト前用はテスト日が過ぎたら終了');
+assert.equal((await db.doc('users/lazy/questions/pq').get()).data().archived, true, '問題も終了');
+assert.equal(lazy.summary.nextDue, addDays(y, -3), '未実施判定は終了したテスト前用を除く');
 assert.equal(ld.doneSets, 0);
 assert.equal(ld.aborted, 1);
 assert.ok(lazy.score < 60, `サボりのスコアが基準未満（${lazy.score}）`);

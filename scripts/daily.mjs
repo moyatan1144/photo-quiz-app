@@ -3,6 +3,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { db, messaging } from './admin.mjs';
 import { computeScore, DEFAULT_SCORE } from '../src/shared/score.js';
 import { levelOf, nextEvent, ruleLevel, rescheduleSet, DEFAULT_LEVEL } from '../src/shared/levels.js';
+import { isActive } from '../src/shared/modes.js';
 
 const JST = 9 * 3600 * 1000;
 const dayOf = (t) => new Date(t + JST).toISOString().slice(0, 10);
@@ -31,7 +32,26 @@ export async function runDaily({ today, dry = false, force = false, log = consol
       ref.collection('events').get(),
     ]);
     const atts = attSnap.docs.map((d) => d.data());
-    const sets = setSnap.docs.map((d) => ({ id: d.id, ref: d.ref, ...d.data() })).filter((s) => (s.activeCount ?? 1) > 0);
+    const allSets = setSnap.docs.map((d) => ({ id: d.id, ref: d.ref, ...d.data() }));
+    // 前日時点で復習対象だったセット（覚えた・苦手だけ・期間が終わったテスト前用を除く）
+    const sets = allSets.filter((s) => isActive(s, y));
+
+    // テスト前用：テスト日が終わったら消す（問題も、まとめテスト・苦手から外す）
+    const expired = allSets.filter((s) => s.mode === 'pretest' && !s.archived && s.testDay && s.testDay < today);
+    if (expired.length && !dry) {
+      for (const s of expired) {
+        const qs = await ref.collection('questions').where('setId', '==', s.id).get();
+        const b = db.batch();
+        b.update(s.ref, { archived: true, archivedAt: today });
+        qs.docs.forEach((q) => b.update(q.ref, { archived: true }));
+        await b.commit();
+      }
+    }
+    if (expired.length) log(`  テスト前用 ${expired.length}セットを終了`);
+    // 未実施判定用の要約を今日時点で引き直す
+    const activeToday = allSets.filter((s) => isActive({ ...s, archived: s.archived || expired.includes(s) }, today));
+    const nextDueToday = activeToday.map((s) => s.nextDue).sort()[0] ?? null;
+    if (!dry) await ref.update({ 'summary.nextDue': nextDueToday });
     const ok = atts.filter((a) => !a.aborted);
     const doneSetIds = new Set(ok.filter((a) => a.type === 'review' && a.setId).map((a) => a.setId));
     const overdueAtEnd = sets.filter((s) => s.nextDue <= y).length;
@@ -77,7 +97,7 @@ export async function runDaily({ today, dry = false, force = false, log = consol
     const events = evSnap.docs.map((d) => d.data());
     const ev = nextEvent(events, today);
     judgeInputs.push({
-      uid: u.id, ref, user, sets,
+      uid: u.id, ref, user, sets: activeToday,
       features: {
         name: user.displayName,
         currentLevel: level,

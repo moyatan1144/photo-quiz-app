@@ -29,6 +29,8 @@ export const daysBetween = (a, b) => Math.round((Date.parse(b + 'T00:00:00Z') - 
  */
 export function rescheduleSet(set, intervals, today, createdDay) {
   if (set.nextDue <= today) return set.nextDue;
+  // テスト前用は期間で決まるので強度では動かさない。覚えた・終了したものも対象外
+  if (set.mode === 'pretest' || set.graduated || set.archived) return set.nextDue;
   const base = set.lastDoneDay || createdDay;
   const stage = Math.min(set.stage || 0, intervals.length - 1);
   const due = addDays(base, intervals[stage]);

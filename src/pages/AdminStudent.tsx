@@ -10,6 +10,8 @@ import { addDays, formatDuration, todayJST } from '../lib/date';
 import { remindAvailable, sendRemind } from '../lib/remind';
 import { LEVELS, levelOf, nextEvent } from '../shared/levels.js';
 import { DEFAULT_SCORE } from '../shared/score.js';
+import { GRADES, MODES, availableModes, gradeAt, isActive, schoolYear } from '../shared/modes.js';
+import { updateUser } from '../lib/db';
 import FourWeekCalendar from '../components/FourWeekCalendar';
 import EventsEditor from '../components/EventsEditor';
 import { ScoreBadge } from './Admin';
@@ -98,6 +100,31 @@ export default function AdminStudent() {
         }}>🔔 この生徒に通知を送る</button>
       )}
       {info && <p className="small">{info}</p>}
+
+      <section className="card stack">
+        <h2>学年とモード</h2>
+        <label>学年（4月に自動で進級）
+          <select value={gradeAt(u, today)} onChange={async (e) => {
+            await updateUser(uid, { grade: Number(e.target.value), gradeYear: schoolYear(today) });
+            await load();
+          }}>
+            {GRADES.map((g) => <option key={g.value} value={g.value}>{g.label}</option>)}
+          </select>
+        </label>
+        <p className="small muted">いま登録できるモード：{availableModes(u, today, (config as any).modeWindows).map((m: string) => (MODES as any)[m].label).join('・')}</p>
+        <div className="grid3">
+          {(['daily', 'pretest', 'exam'] as const).map((m) => {
+            const list = sets.filter((x) => (x.mode || 'daily') === m);
+            const act = list.filter((x) => isActive(x, today)).length;
+            return (
+              <div key={m} className="card stat">
+                <b>{act}</b><span>{MODES[m].label}（復習中）</span>
+                <span className="small muted">{m === 'daily' ? `覚えた ${list.filter((x) => x.graduated).length}` : m === 'pretest' ? `終了 ${list.length - act}` : `計 ${list.length}`}</span>
+              </div>
+            );
+          })}
+        </div>
+      </section>
 
       <section className="card stack">
         <h2>実施スコア（直近14日）</h2>

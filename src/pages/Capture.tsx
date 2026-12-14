@@ -1,10 +1,13 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth';
-import { createSet } from '../lib/db';
+import { createSet, listEvents } from '../lib/db';
 import { compressImage } from '../lib/image';
 import { aiAvailable, extractCandidates } from '../lib/ocr';
 import { addDays, todayJST } from '../lib/date';
+import { MODES, availableModes, clampTestDay, PRETEST_MAX_DAYS } from '../shared/modes.js';
+import { nextEvent } from '../shared/levels.js';
+import type { SetMode } from '../lib/types';
 
 interface Item { question: string; answer: string; checked: boolean }
 
@@ -20,6 +23,19 @@ export default function Capture() {
   const [title, setTitle] = useState('');
   const [status, setStatus] = useState<'idle' | 'reading' | 'saving'>('idle');
   const [msg, setMsg] = useState('');
+  const today = todayJST();
+  const modes = availableModes(user, today, (config as any).modeWindows) as SetMode[];
+  const [mode, setMode] = useState<SetMode>(modes.includes('daily') ? 'daily' : modes[0]);
+  const [testDay, setTestDay] = useState(addDays(today, 7));
+
+  // 2週間以内にテストの予定があれば、テスト前用のテスト日の初期値にする
+  useEffect(() => {
+    if (!user) return;
+    listEvents(user.uid).then((evs) => {
+      const ev = nextEvent(evs, today);
+      if (ev && ev.daysTo >= 1 && ev.daysTo <= PRETEST_MAX_DAYS) setTestDay(ev.start);
+    });
+  }, [user]);
 
   async function onFile(f?: File) {
     if (!f) return;
@@ -56,10 +72,13 @@ export default function Capture() {
       const blob = await (await fetch(image)).blob();
       const thumb = await compressImage(blob, 900, 0.6);
       await createSet(user.uid, config, {
-        title: title || '無題', subject: subject || 'その他', image: thumb,
+        title: title || '無題', subject: subject || 'その他', image: thumb, mode,
+        ...(mode === 'pretest' ? { testDay: clampTestDay(today, testDay) } : {}),
         items: selected.map(({ question, answer }) => ({ question: question.trim(), answer: answer.trim() })),
       });
-      alert(`${selected.length}問を登録しました。${addDays(todayJST(), config.intervals[0]).slice(5).replace('-', '/')} の復習リストに入ります。`);
+      alert(mode === 'pretest'
+        ? `${selected.length}問を「テスト前用」で登録しました。${testDay.slice(5).replace('-', '/')} のテストまで毎日〜数日おきに出題し、テストが終わったら消えます。`
+        : `${selected.length}問を「${MODES[mode].label}」で登録しました。${addDays(today, config.intervals[0]).slice(5).replace('-', '/')} の復習リストに入ります。`);
       nav('/sets');
     } catch (e: any) {
       setMsg('保存に失敗しました: ' + e.message);
@@ -89,6 +108,20 @@ export default function Capture() {
 
           {status !== 'reading' && (
             <>
+              <fieldset className="seg">
+                <legend>モード</legend>
+                {(Object.keys(MODES) as SetMode[]).map((m) => (
+                  <button key={m} type="button" className={mode === m ? 'on' : ''} disabled={!modes.includes(m)} onClick={() => setMode(m)}>
+                    {MODES[m].label}
+                  </button>
+                ))}
+              </fieldset>
+              <p className="small muted">{MODES[mode].note}{modes.length < 3 && '（学年によって使えないモードがあります）'}</p>
+              {mode === 'pretest' && (
+                <label>テスト日（明日〜2週間後）
+                  <input type="date" value={testDay} min={addDays(today, 1)} max={addDays(today, PRETEST_MAX_DAYS)} onChange={(e) => setTestDay(e.target.value)} />
+                </label>
+              )}
               <label>タイトル<input value={title} onChange={(e) => setTitle(e.target.value)} /></label>
               <label>科目
                 <input list="subjects" value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="例: 社会" />

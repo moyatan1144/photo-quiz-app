@@ -30,7 +30,7 @@ export default function Test() {
   const [timeAttack, setTimeAttack] = useState(sp.get('ta') === '1');
   const [startedAt, setStartedAt] = useState(0);
   const [now, setNow] = useState(Date.now());
-  const [finalScore, setFinalScore] = useState<{ score: number; sec: number; nextDue?: string; becameWeak?: number } | null>(null);
+  const [finalScore, setFinalScore] = useState<{ score: number; sec: number; nextDue?: string; becameWeak?: number; graduated?: boolean } | null>(null);
   const [saving, setSaving] = useState(false);
 
   const subject = sp.get('subject') ?? 'all';
@@ -126,7 +126,7 @@ export default function Test() {
         startedAt, finishedAt: Date.now(),
       }, set ?? undefined);
       const fresh = set ? await getSet(user.uid, set.id) : null;
-      setFinalScore({ score, sec, nextDue: fresh?.nextDue, becameWeak: r.becameWeak });
+      setFinalScore({ score, sec, nextDue: fresh?.nextDue, becameWeak: r.becameWeak, graduated: r.graduated });
     } finally {
       setSaving(false);
       setPresence(user.uid, { name: user.displayName, status: 'idle' }).catch(() => {});
@@ -202,7 +202,9 @@ export default function Test() {
         <h1>結果</h1>
         <p className={`big-num ${finalScore.score >= config.passRate ? 'ok' : 'ng'}`}>{pct}<small>%</small></p>
         <p className="center muted">{qs.length - missed.length}/{qs.length}問正解・{formatDuration(finalScore.sec)}</p>
-        {set && finalScore.nextDue && (
+        {finalScore.graduated ? (
+          <p className="center notice">🎉 <b>覚えました！</b> この問題セット（日頃用）は復習を卒業です。</p>
+        ) : set && finalScore.nextDue && (
           <p className="center">
             {finalScore.score >= config.passRate ? '合格！' : `${Math.round(config.passRate * 100)}%に届かなかったので明日もう一度。`}
             次回は <b>{finalScore.nextDue.slice(5).replace('-', '/')}</b>

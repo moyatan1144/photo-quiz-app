@@ -3,6 +3,15 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../auth';
 import { deleteSet, listQuestions, listSets } from '../lib/db';
 import type { Question, QuizSet } from '../lib/types';
+import { MODES, isActive } from '../shared/modes.js';
+import { todayJST } from '../lib/date';
+
+function status(s: QuizSet, today: string) {
+  if (s.graduated) return '覚えた（終了）';
+  if (s.archived || (s.mode === 'pretest' && s.testDay && s.testDay < today)) return 'テスト終了';
+  if ((s.activeCount ?? 1) <= 0) return '全問 苦手リストへ';
+  return `次回 ${s.nextDue.slice(5).replace('-', '/')}`;
+}
 
 export default function Sets() {
   const { user } = useAuth();
@@ -24,15 +33,15 @@ export default function Sets() {
     load();
   }
 
-  return (
-    <div className="stack">
-      <h1>登録した問題</h1>
-      {sets.length === 0 && <p className="muted">まだありません。<Link to="/capture">撮影して追加</Link></p>}
-      {sets.map((s) => (
-        <div key={s.id} className="card">
+  const today = todayJST();
+  const active = sets.filter((s) => isActive(s, today));
+  const done = sets.filter((s) => !isActive(s, today));
+  const row = (s: QuizSet) => (
+        <div key={s.id} className={`card ${isActive(s, today) ? '' : 'faded'}`}>
           <button className="row between plain" onClick={() => toggle(s.id)}>
-            <span><span className="tag">{s.subject}</span> {s.title}</span>
-            <span className="muted small">{(s.activeCount ?? 1) > 0 ? `次回 ${s.nextDue.slice(5).replace('-', '/')}` : '全問 苦手リストへ'}</span>
+            <span><span className={`tag mode-${s.mode || 'daily'}`}>{MODES[s.mode || 'daily'].short}</span><span className="tag">{s.subject}</span> {s.title}
+              {s.mode === 'pretest' && s.testDay && <span className="small muted">（テスト {s.testDay.slice(5).replace('-', '/')}）</span>}</span>
+            <span className="muted small nowrap">{status(s, today)}</span>
           </button>
           {open === s.id && (
             <div className="stack">
@@ -46,13 +55,21 @@ export default function Sets() {
                 ))}
               </ol>
               <div className="row">
-                {(s.activeCount ?? 1) > 0 && <Link className="btn" to={`/test/review/${s.id}`}>今すぐ解く</Link>}
+                {isActive(s, today) && <Link className="btn" to={`/test/review/${s.id}`}>今すぐ解く</Link>}
                 <button className="btn danger" onClick={() => remove(s)}>削除</button>
               </div>
             </div>
           )}
         </div>
-      ))}
+  );
+
+  return (
+    <div className="stack">
+      <h1>登録した問題</h1>
+      {active.map(row)}
+      {done.length > 0 && <h2>終わった問題（{done.length}）</h2>}
+      {done.map(row)}
+      {sets.length === 0 && <p className="muted">まだありません。<Link to="/capture">撮影して追加</Link></p>}
     </div>
   );
 }

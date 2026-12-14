@@ -21,7 +21,7 @@
 | パス | 内容 |
 |---|---|
 | `users/{uid}` | 名前・メール・role(student/admin)・notifyHours・fcmTokens・installed・summary・lastRemindedAt |
-| `users/{uid}/sets/{id}` | 問題セット：title・subject・image・stage・nextDue(YYYY-MM-DD JST)・lastScore・notifyCount・activeCount |
+| `users/{uid}/sets/{id}` | 問題セット：title・subject・image・stage・nextDue(YYYY-MM-DD JST)・lastScore・notifyCount・activeCount・mode(daily/pretest/exam)・testDay・graduated・archived |
 | `users/{uid}/questions/{id}` | setId・subject・question・answer・missCount・correctCount・weak |
 | `users/{uid}/attempts/{id}` | 受験記録：type(review/weekly/weak)・score・durationSec・timeAttack・aborted・day |
 | `presence/{uid}` | 実施中表示：status(testing/idle)・label・progress・heartbeat |
@@ -50,6 +50,12 @@
 - テスト中は下のタブバーを出さない
 - 中断も受験記録（aborted）に残し、1問以上答えていたら管理者通知（kind: aborted）
 - 実施中は presence を 20秒ごと＋回答ごとに更新。管理者画面は heartbeat が2分以内の人を「実施中」と表示
+
+## モード（`src/shared/modes.js`）
+- `scheduleAfter`：モード別の次回予定。日頃用は最後の段階で合格→graduated。受験用は最後の間隔で継続。テスト前用は [1,1,2,3] 日で testDay を超えない
+- `isActive`：復習対象か（苦手だけ・覚えた・終了・テスト日を過ぎたテスト前用を除く）。アプリ・通知・日次集計で共通
+- `availableModes`：学年（grade＋gradeYear から4月進級）と月で登録できるモード
+- 日次集計で testDay を過ぎたテスト前用を archived にし、その問題も archived（まとめ・苦手から除外）
 
 ## 日次集計（`scripts/daily.mjs`、毎時スクリプトの中でその日最初の実行時に1回）
 1. 前日の受験記録から習慣データを作成（予定セット＝前日に解いたセット＋前日終了時点の未実施）

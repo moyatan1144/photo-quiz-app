@@ -10,7 +10,7 @@ import { addDays, formatDuration, todayJST } from '../lib/date';
 import { remindAvailable, sendRemind } from '../lib/remind';
 import { LEVELS, levelOf, nextEvent } from '../shared/levels.js';
 import { DEFAULT_SCORE } from '../shared/score.js';
-import { GRADES, MODES, availableModes, gradeAt, isActive, schoolYear } from '../shared/modes.js';
+import { MODES, allowedModesOf, isActive } from '../shared/modes.js';
 import { updateUser } from '../lib/db';
 import FourWeekCalendar from '../components/FourWeekCalendar';
 import EventsEditor from '../components/EventsEditor';
@@ -22,7 +22,7 @@ const SRC = { ai: 'AI', rule: '自動（ルール）', admin: '管理者' } as c
 
 export default function AdminStudent() {
   const { uid = '' } = useParams();
-  const { config } = useAuth();
+  const { config, readOnly } = useAuth();
   const threshold: number = (config as any).score?.threshold ?? DEFAULT_SCORE.threshold;
   const [u, setU] = useState<UserDoc | null>(null);
   const [sets, setSets] = useState<QuizSet[]>([]);
@@ -93,7 +93,7 @@ export default function AdminStudent() {
       <Link to="/admin" className="link small">← 一覧へ</Link>
       <h1><ScoreBadge score={u.score} threshold={threshold} /> {u.displayName}</h1>
       <p className="small muted">{u.email}・通知 {u.notifyHours?.join('時, ')}時・端末{u.fcmTokens?.length ?? 0}台</p>
-      {(u.fcmTokens?.length ?? 0) > 0 && remindAvailable && (
+      {(u.fcmTokens?.length ?? 0) > 0 && remindAvailable && !readOnly && (
         <button className="btn" onClick={async () => {
           try { const [r] = await sendRemind([uid]); setInfo(r.sent ? '通知を送りました' : '届けられる端末がありません'); }
           catch (e: any) { setInfo(e.message); }
@@ -102,16 +102,26 @@ export default function AdminStudent() {
       {info && <p className="small">{info}</p>}
 
       <section className="card stack">
-        <h2>学年とモード</h2>
-        <label>学年（4月に自動で進級）
-          <select value={gradeAt(u, today)} onChange={async (e) => {
-            await updateUser(uid, { grade: Number(e.target.value), gradeYear: schoolYear(today) });
-            await load();
-          }}>
-            {GRADES.map((g) => <option key={g.value} value={g.value}>{g.label}</option>)}
-          </select>
-        </label>
-        <p className="small muted">いま登録できるモード：{availableModes(u, today, (config as any).modeWindows).map((m: string) => (MODES as any)[m].label).join('・')}</p>
+        <h2>使えるモード</h2>
+        {readOnly ? (
+          <p className="small">{allowedModesOf(u).map((m: string) => (MODES as any)[m].label).join('・')}</p>
+        ) : (
+          <div className="seg">
+            {(['daily', 'pretest', 'exam'] as const).map((m) => {
+              const allowed: string[] = allowedModesOf(u);
+              const on = allowed.includes(m);
+              return (
+                <button key={m} className={on ? 'on' : ''} onClick={async () => {
+                  const next = on ? allowed.filter((x) => x !== m) : [...allowed, m];
+                  if (!next.length) return alert('少なくとも1つは許可してください');
+                  await updateUser(uid, { allowedModes: next as any });
+                  await load();
+                }}>{on ? '✓ ' : ''}{MODES[m].label}</button>
+              );
+            })}
+          </div>
+        )}
+        <p className="small muted">生徒が問題を登録するときに選べるモードです（未設定は日頃用・テスト前用）。</p>
         <div className="grid3">
           {(['daily', 'pretest', 'exam'] as const).map((m) => {
             const list = sets.filter((x) => (x.mode || 'daily') === m);
@@ -150,6 +160,7 @@ export default function AdminStudent() {
         )}
         {ev && <p className="small muted">次の予定：{ev.title}（あと{ev.daysTo}日{ev.targetScore ? `・目標${ev.targetScore}点` : ''}）</p>}
 
+        {!readOnly && (<>
         <fieldset className="seg">
           <legend>強度を調整</legend>
           {[1, 2, 3, 4, 5].map((n) => (
@@ -165,6 +176,8 @@ export default function AdminStudent() {
         </label>
         <button className="btn primary" disabled={saving} onClick={saveLevel}>{saving ? '保存中…' : 'この強度にする'}</button>
         {locked && <button className="link small" onClick={async () => { await unlockIntensity(uid); await load(); }}>固定を外してAIの判断に戻す</button>}
+
+        </>)}
 
         <h2>強度の変更履歴</h2>
         <ul className="list">
@@ -185,7 +198,7 @@ export default function AdminStudent() {
 
       <section className="card stack">
         <h2>テスト・入試の予定</h2>
-        <EventsEditor uid={uid} by="admin" onChange={() => { setK(k + 1); listEvents(uid).then(setEvents); }} />
+        <EventsEditor uid={uid} by="admin" readOnly={readOnly} onChange={() => { setK(k + 1); listEvents(uid).then(setEvents); }} />
       </section>
 
       <section className="card">

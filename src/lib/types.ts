@@ -1,4 +1,5 @@
-export type Role = 'student' | 'admin';
+/** admin=管理者（教室アカウント）、teacher=講師（閲覧のみ）、disabled=停止中 */
+export type Role = 'student' | 'admin' | 'teacher' | 'disabled';
 
 export interface UserDoc {
   uid: string;
@@ -8,7 +9,9 @@ export interface UserDoc {
   notifyHours: number[];
   fcmTokens: string[];
   installed: boolean;
-  /** 学年（中1=7…高3=12、0=その他）と、それを設定した年度。4月に自動で進級 */
+  /** 使えるモード（管理者が許可。未設定は日頃用・テスト前用） */
+  allowedModes?: SetMode[];
+  /** 学年（今は使っていない。中1=7…高3=12、0=その他）と、それを設定した年度 */
   grade?: number;
   gradeYear?: number;
   createdAt: number;

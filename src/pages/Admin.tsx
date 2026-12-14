@@ -5,6 +5,7 @@ import { todayJST } from '../lib/date';
 import { DEFAULT_REMIND, remindAvailable, sendRemind } from '../lib/remind';
 import type { AdminAlert, Presence, UserDoc } from '../lib/types';
 import { useAuth } from '../auth';
+import TeacherManager from '../components/TeacherManager';
 import { DEFAULT_SCORE } from '../shared/score.js';
 
 export function ScoreBadge({ score, threshold }: { score?: number | null; threshold: number }) {
@@ -12,7 +13,7 @@ export function ScoreBadge({ score, threshold }: { score?: number | null; thresh
   return <span className={`score-badge ${score < threshold ? 'low' : ''}`}>{score}</span>;
 }
 
-type Tab = 'undone' | 'low' | 'live' | 'students' | 'aborted';
+type Tab = 'undone' | 'low' | 'live' | 'students' | 'aborted' | 'staff';
 const LIVE_MS = 2 * 60 * 1000; // ハートビートがこれ以内なら「実施中」
 
 function daysBetween(a: string, b: string) {
@@ -31,7 +32,8 @@ export default function Admin() {
   const [sending, setSending] = useState<string | null>(null);
   const [info, setInfo] = useState('');
   const today = todayJST();
-  const { config } = useAuth();
+  const { config, readOnly, isAdmin } = useAuth();
+  const canSend = remindAvailable && !readOnly;
   const threshold: number = (config as any).score?.threshold ?? DEFAULT_SCORE.threshold;
 
   useEffect(() => {
@@ -76,7 +78,7 @@ export default function Admin() {
 
   return (
     <div className="stack">
-      <h1>教室</h1>
+      <h1>教室{readOnly && <span className="tag gray">講師・閲覧のみ</span>}</h1>
       <p className="small muted">実施中 {live.length}人・要注意はスコア{threshold}点未満</p>
       <div className="grid3">
         <div className="card stat"><b className={undone.length ? 'ng' : 'ok'}>{undone.length}</b><span>未実施</span></div>
@@ -89,15 +91,16 @@ export default function Admin() {
         <button className={tab === 'live' ? 'on' : ''} onClick={() => setTab('live')}>実施中{live.length ? `(${live.length})` : ''}</button>
         <button className={tab === 'students' ? 'on' : ''} onClick={() => setTab('students')}>全生徒</button>
         <button className={tab === 'aborted' ? 'on' : ''} onClick={() => setTab('aborted')}>記録{unreadAborts ? `(${unreadAborts})` : ''}</button>
+        {isAdmin && <button className={tab === 'staff' ? 'on' : ''} onClick={() => setTab('staff')}>講師</button>}
       </div>
 
       {tab === 'undone' && (
         <>
-          {!remindAvailable && <p className="small error">通知ボタンを使うには通知サーバーの設定が必要です（README 参照）。</p>}
-          {undone.length > 0 && (
+          {!remindAvailable && !readOnly && <p className="small error">通知ボタンを使うには通知サーバーの設定が必要です（README 参照）。</p>}
+          {undone.length > 0 && !readOnly && (
             <div className="card stack">
               <label>送る文面<textarea rows={2} value={msg} onChange={(e) => setMsg(e.target.value)} /></label>
-              <button className="btn primary" disabled={!remindAvailable || sending !== null}
+              <button className="btn primary" disabled={!canSend || sending !== null}
                 onClick={() => remind(undone.filter(({ s }) => canNotify(s)).map(({ s }) => s.uid), 'all')}>
                 {sending === 'all' ? '送信中…' : `未実施の全員に通知（${undone.filter(({ s }) => canNotify(s)).length}人）`}
               </button>
@@ -115,8 +118,8 @@ export default function Admin() {
                     {sameDay(s.lastRemindedAt) && <span className="small muted">・{hhmm(s.lastRemindedAt!)} 通知済</span>}
                   </span>
                 </Link>
-                {canNotify(s) ? (
-                  <button className="btn small-btn" disabled={!remindAvailable || sending !== null} onClick={() => remind([s.uid], s.uid)}>
+                {readOnly ? null : canNotify(s) ? (
+                  <button className="btn small-btn" disabled={!canSend || sending !== null} onClick={() => remind([s.uid], s.uid)}>
                     {sending === s.uid ? '送信中' : '🔔 通知'}
                   </button>
                 ) : <span className="tag gray">{s.installed ? '通知オフ' : '未インストール'}</span>}
@@ -137,8 +140,8 @@ export default function Admin() {
                   <ScoreBadge score={s.score} threshold={threshold} /> <b>{s.displayName}</b>
                   <span className="small muted">　暗記Lv{s.intensity?.level ?? 3}</span>
                 </Link>
-                {canNotify(s) && (
-                  <button className="btn small-btn" disabled={!remindAvailable || sending !== null} onClick={() => remind([s.uid], s.uid)}>
+                {canNotify(s) && !readOnly && (
+                  <button className="btn small-btn" disabled={!canSend || sending !== null} onClick={() => remind([s.uid], s.uid)}>
                     {sending === s.uid ? '送信中' : '🔔 通知'}
                   </button>
                 )}
@@ -148,6 +151,8 @@ export default function Admin() {
           </ul>
         </>
       )}
+
+      {tab === 'staff' && isAdmin && <TeacherManager />}
 
       {tab === 'live' && (
         <ul className="list">
@@ -190,10 +195,10 @@ export default function Admin() {
       {tab === 'aborted' && (
         <>
           <p className="small muted">テスト中の中断と、スコアが基準を下回ったときの記録です。</p>
-          {unreadAborts > 0 && <button className="link small" onClick={() => alerts.filter((a) => !a.read).forEach((a) => markAlertRead(a.id))}>すべて既読にする</button>}
+          {unreadAborts > 0 && !readOnly && <button className="link small" onClick={() => alerts.filter((a) => !a.read).forEach((a) => markAlertRead(a.id))}>すべて既読にする</button>}
           <ul className="list">
             {alerts.map((a) => (
-              <li key={a.id} className={a.read ? 'muted' : 'unread'} onClick={() => !a.read && markAlertRead(a.id)}>
+              <li key={a.id} className={a.read ? 'muted' : 'unread'} onClick={() => !a.read && !readOnly && markAlertRead(a.id)}>
                 <div className="row between">
                   <Link to={`/admin/student/${a.uid}`}><b>{a.name}</b></Link>
                   <span className="small muted">{a.day.slice(5).replace('-', '/')} {hhmm(a.createdAt)}</span>

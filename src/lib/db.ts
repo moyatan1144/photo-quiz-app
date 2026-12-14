@@ -241,3 +241,20 @@ export async function rescheduleAll(uid: string, intervals: number[]) {
   await batch.commit();
   await refreshSummary(uid, false);
 }
+
+// ---- 講師アカウント ----
+export function watchStaff(cb: (u: UserDoc[]) => void) {
+  return onSnapshot(query(collection(db, 'users'), where('role', 'in', ['teacher', 'disabled'])), (s) =>
+    cb(s.docs.map((d) => ({ ...(d.data() as UserDoc), uid: d.id }))));
+}
+
+/** 講師のユーザー情報を作る（認証アカウントは createAccountAsAdmin で作成済み） */
+export async function createTeacherDoc(uid: string, email: string, displayName: string) {
+  const u: UserDoc = {
+    uid, email, displayName, role: 'teacher', notifyHours: [], fcmTokens: [], installed: false,
+    createdAt: Date.now(), lastActiveAt: 0,
+  };
+  await setDoc(doc(db, 'users', uid), u);
+}
+
+export const setRole = (uid: string, role: 'teacher' | 'disabled') => updateDoc(doc(db, 'users', uid), { role });

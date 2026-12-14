@@ -5,7 +5,7 @@ import { createSet, listEvents } from '../lib/db';
 import { compressImage } from '../lib/image';
 import { aiAvailable, extractCandidates } from '../lib/ocr';
 import { addDays, todayJST } from '../lib/date';
-import { MODES, availableModes, clampTestDay, PRETEST_MAX_DAYS } from '../shared/modes.js';
+import { MODES, allowedModesOf, clampTestDay, PRETEST_MAX_DAYS } from '../shared/modes.js';
 import { nextEvent } from '../shared/levels.js';
 import type { SetMode } from '../lib/types';
 
@@ -24,7 +24,7 @@ export default function Capture() {
   const [status, setStatus] = useState<'idle' | 'reading' | 'saving'>('idle');
   const [msg, setMsg] = useState('');
   const today = todayJST();
-  const modes = availableModes(user, today, (config as any).modeWindows) as SetMode[];
+  const modes = allowedModesOf(user) as SetMode[];
   const [mode, setMode] = useState<SetMode>(modes.includes('daily') ? 'daily' : modes[0]);
   const [testDay, setTestDay] = useState(addDays(today, 7));
 
@@ -116,7 +116,7 @@ export default function Capture() {
                   </button>
                 ))}
               </fieldset>
-              <p className="small muted">{MODES[mode].note}{modes.length < 3 && '（学年によって使えないモードがあります）'}</p>
+              <p className="small muted">{MODES[mode].note}{modes.length < 3 && '（押せないモードは先生の許可が必要です）'}</p>
               {mode === 'pretest' && (
                 <label>テスト日（明日〜2週間後）
                   <input type="date" value={testDay} min={addDays(today, 1)} max={addDays(today, PRETEST_MAX_DAYS)} onChange={(e) => setTestDay(e.target.value)} />

@@ -54,8 +54,14 @@
 ## モード（`src/shared/modes.js`）
 - `scheduleAfter`：モード別の次回予定。日頃用は最後の段階で合格→graduated。受験用は最後の間隔で継続。テスト前用は [1,1,2,3] 日で testDay を超えない
 - `isActive`：復習対象か（苦手だけ・覚えた・終了・テスト日を過ぎたテスト前用を除く）。アプリ・通知・日次集計で共通
-- `availableModes`：学年（grade＋gradeYear から4月進級）と月で登録できるモード
+- `allowedModesOf(user)`：生徒が登録できるモード。`users.allowedModes` がなければ日頃用・テスト前用。学年用の `availableModes` は残しているが今は使っていない
 - 日次集計で testDay を過ぎたテスト前用を archived にし、その問題も archived（まとめ・苦手から除外）
+
+## 権限（role）
+- `student` 生徒／`admin` 教室アカウント（全操作）／`teacher` 講師（閲覧のみ）／`disabled` 停止した講師
+- ルールの `isStaff()`（admin・teacher）は生徒データ・presence・adminAlerts を読める。書き込みは今までどおり admin だけ
+- 講師の作成：管理者の画面で別の Firebase App インスタンスを使って Auth ユーザーを作り（管理者のログインが切り替わらないように）、`users/{uid}` に role teacher で保存。ルールで admin だけが role teacher の作成を許可
+- 生徒は `allowedModes` を自分で変えられない
 
 ## 日次集計（`scripts/daily.mjs`、毎時スクリプトの中でその日最初の実行時に1回）
 1. 前日の受験記録から習慣データを作成（予定セット＝前日に解いたセット＋前日終了時点の未実施）

@@ -37,6 +37,7 @@
 1. 公開URLで、教室用のメールアドレスを「はじめての人はこちら」から登録
 2. Firestore Database の画面で `users` → そのアカウントのドキュメント → `role` を `student` から `admin` に書き換え
 3. ログインし直すと管理者画面になる
+4. 講師は、管理者画面の「講師」タブから作る（閲覧のみ）。Authentication でメール/パスワードのログインが有効になっていること
 
 ## ステップ5（あとで）：AI読み取り
 1. https://aistudio.google.com/apikey でキー作成 → GitHub Secrets `GEMINI_API_KEY`

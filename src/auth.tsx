@@ -12,6 +12,10 @@ interface Ctx {
   user: UserDoc | null;
   config: AppConfig;
   loading: boolean;
+  /** 管理者（変更できる） */
+  isAdmin: boolean;
+  /** 講師（管理画面を見るだけ） */
+  readOnly: boolean;
   reload: () => Promise<void>;
   logout: () => Promise<void>;
 }
@@ -58,6 +62,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     <AuthCtx.Provider
       value={{
         fbUser, user, config, loading,
+        isAdmin: user?.role === 'admin',
+        readOnly: user?.role === 'teacher',
         reload: async () => { if (fbUser) await load(fbUser); },
         logout: () => signOut(auth),
       }}

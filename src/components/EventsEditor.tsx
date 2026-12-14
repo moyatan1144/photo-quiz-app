@@ -4,7 +4,7 @@ import { todayJST } from '../lib/date';
 import type { StudyEvent } from '../lib/types';
 
 /** テスト週間・入試日程の入力（生徒・管理者共通） */
-export default function EventsEditor({ uid, by, onChange }: { uid: string; by: 'student' | 'admin'; onChange?: () => void }) {
+export default function EventsEditor({ uid, by, onChange, readOnly = false }: { uid: string; by: 'student' | 'admin'; onChange?: () => void; readOnly?: boolean }) {
   const [events, setEvents] = useState<StudyEvent[]>([]);
   const [open, setOpen] = useState(false);
   const [type, setType] = useState<'test' | 'exam'>('test');
@@ -52,14 +52,14 @@ export default function EventsEditor({ uid, by, onChange }: { uid: string; by: '
                 {e.targetScore ? `・目標${e.targetScore}点` : ''}
               </span>
             </span>
-            <button className="link small" onClick={() => del(e)}>削除</button>
+            {!readOnly && <button className="link small" onClick={() => del(e)}>削除</button>}
           </li>
         ))}
         {upcoming.length === 0 && <li className="muted small">予定はまだありません</li>}
       </ul>
       {past.length > 0 && <p className="small muted">終わった予定 {past.length}件</p>}
 
-      {!open ? (
+      {readOnly ? null : !open ? (
         <button className="btn" onClick={() => setOpen(true)}>＋ テスト・入試の予定を追加</button>
       ) : (
         <form className="card stack" onSubmit={add}>

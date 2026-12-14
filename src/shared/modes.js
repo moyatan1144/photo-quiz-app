@@ -110,3 +110,14 @@ export function isActive(set, today) {
   if (set.mode === 'pretest' && set.testDay && set.testDay < today) return false;
   return true;
 }
+
+/**
+ * 生徒が使えるモード（管理者が生徒ごとに許可する）。
+ * 未設定の生徒は日頃用・テスト前用。受験用は管理者が許可したときだけ
+ * （学年による自動判定 availableModes は使っていない。必要になったら戻せるよう残している）
+ */
+export const DEFAULT_ALLOWED_MODES = ['daily', 'pretest'];
+export function allowedModesOf(user) {
+  const list = user?.allowedModes;
+  return Array.isArray(list) && list.length ? Object.keys(MODES).filter((m) => list.includes(m)) : DEFAULT_ALLOWED_MODES;
+}

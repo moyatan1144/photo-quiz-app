@@ -66,3 +66,14 @@ describe('モード別の復習サイクル', () => {
     expect(rescheduleSet({ mode: 'pretest', nextDue: '2026-12-16', stage: 1 }, LEVELS[5].intervals, t, '2026-12-10')).toBe('2026-12-16');
   });
 });
+
+import { allowedModesOf } from './modes.js';
+describe('モードの権限', () => {
+  it('未設定は日頃用・テスト前用', () => {
+    expect(allowedModesOf({})).toEqual(['daily', 'pretest']);
+  });
+  it('管理者が許可したものだけ（並びは固定）', () => {
+    expect(allowedModesOf({ allowedModes: ['exam', 'daily'] })).toEqual(['daily', 'exam']);
+    expect(allowedModesOf({ allowedModes: ['exam'] })).toEqual(['exam']);
+  });
+});

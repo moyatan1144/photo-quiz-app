@@ -16,7 +16,7 @@ const AdminStudent = lazy(() => import('./pages/AdminStudent'));
 import InstallGuide from './components/InstallGuide';
 
 function Shell() {
-  const { user, fbUser, loading } = useAuth();
+  const { user, fbUser, loading, logout } = useAuth();
   const loc = useLocation();
   if (!firebaseConfigured)
     return (
@@ -30,7 +30,16 @@ function Shell() {
   if (!user) return <div className="center muted">ユーザー情報を準備中…</div>;
 
   const inTest = loc.pathname.startsWith('/test/');
-  const isAdmin = user.role === 'admin';
+  if (user.role === 'disabled')
+    return (
+      <div className="page stack">
+        <h1>このアカウントは停止中です</h1>
+        <p>教室の管理者に連絡してください。</p>
+        <button className="btn" onClick={logout}>ログアウト</button>
+      </div>
+    );
+  // 管理者と講師（閲覧のみ）は管理画面
+  const isAdmin = user.role === 'admin' || user.role === 'teacher';
   return (
     <>
       {!inTest && <InstallGuide />}

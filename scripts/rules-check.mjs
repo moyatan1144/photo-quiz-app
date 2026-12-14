@@ -11,11 +11,17 @@ await env.withSecurityRulesDisabled(async (c) => {
   await setDoc(doc(f, 'users/stu'), { role: 'student', displayName: '生徒', score: 50 });
   await setDoc(doc(f, 'users/other'), { role: 'student', displayName: '別の生徒' });
   await setDoc(doc(f, 'users/adm'), { role: 'admin', displayName: '教室' });
+  await setDoc(doc(f, 'users/tea'), { role: 'teacher', displayName: '講師' });
+  await setDoc(doc(f, 'users/off'), { role: 'disabled', displayName: '停止した講師' });
+  await setDoc(doc(f, 'adminAlerts/a1'), { uid: 'stu', kind: 'aborted', read: false });
   await setDoc(doc(f, 'users/stu/sets/s1'), { nextDue: '2026-12-10' });
 });
 const stu = env.authenticatedContext('stu').firestore();
 const adm = env.authenticatedContext('adm').firestore();
 const oth = env.authenticatedContext('other').firestore();
+const tea = env.authenticatedContext('tea').firestore();
+const off = env.authenticatedContext('off').firestore();
+const newT = env.authenticatedContext('newteacher').firestore();
 const checks = [
   ['生徒は通知時刻を変えられる', assertSucceeds(updateDoc(doc(stu, 'users/stu'), { notifyHours: [8] }))],
   ['生徒は自分を管理者にできない', assertFails(updateDoc(doc(stu, 'users/stu'), { role: 'admin' }))],
@@ -30,6 +36,20 @@ const checks = [
   ['管理者は予定を追加できる', assertSucceeds(addDoc(collection(adm, 'users/stu/events'), { title: '入試' }))],
   ['管理者は強度の履歴を残せる', assertSucceeds(addDoc(collection(adm, 'users/stu/intensityLog'), { level: 4 }))],
   ['生徒は強度の履歴を書けない', assertFails(addDoc(collection(stu, 'users/stu/intensityLog'), { level: 1 }))],
+  ['生徒は使えるモードを変えられない', assertFails(updateDoc(doc(stu, 'users/stu'), { allowedModes: ['exam'] }))],
+  ['管理者は使えるモードを許可できる', assertSucceeds(updateDoc(doc(adm, 'users/stu'), { allowedModes: ['daily', 'exam'] }))],
+  ['管理者は講師アカウントを作れる', assertSucceeds(setDoc(doc(adm, 'users/t2'), { role: 'teacher', displayName: '新講師' }))],
+  ['管理者でも他人を管理者としては作れない', assertFails(setDoc(doc(adm, 'users/t3'), { role: 'admin' }))],
+  ['自分で講師として登録はできない', assertFails(setDoc(doc(newT, 'users/newteacher'), { role: 'teacher' }))],
+  ['講師は生徒を見られる', assertSucceeds(getDoc(doc(tea, 'users/stu')))],
+  ['講師は生徒の問題・習慣データを見られる', assertSucceeds(getDoc(doc(tea, 'users/stu/sets/s1')))],
+  ['講師は実施中・記録を見られる', assertSucceeds(getDoc(doc(tea, 'adminAlerts/a1')))],
+  ['講師は強度を変えられない', assertFails(updateDoc(doc(tea, 'users/stu'), { intensity: { level: 5 } }))],
+  ['講師は問題セットを変えられない', assertFails(updateDoc(doc(tea, 'users/stu/sets/s1'), { nextDue: '2027-01-01' }))],
+  ['講師は予定を追加できない', assertFails(addDoc(collection(tea, 'users/stu/events'), { title: 'x' }))],
+  ['講師は記録を既読にできない', assertFails(updateDoc(doc(tea, 'adminAlerts/a1'), { read: true }))],
+  ['講師は自分を管理者にできない', assertFails(updateDoc(doc(tea, 'users/tea'), { role: 'admin' }))],
+  ['停止した講師は生徒を見られない', assertFails(getDoc(doc(off, 'users/stu')))],
 ];
 let ng = 0;
 for (const [name, p] of checks) {

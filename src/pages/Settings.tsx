@@ -4,8 +4,7 @@ import { updateUser } from '../lib/db';
 import { enablePush, pushState, PushState } from '../lib/push';
 import { isStandalone } from '../lib/pwa';
 import { openInstallGuide } from '../components/InstallGuide';
-import { GRADES, gradeAt, schoolYear } from '../shared/modes.js';
-import { todayJST } from '../lib/date';
+
 
 const HOURS = Array.from({ length: 18 }, (_, i) => i + 5); // 5〜22時
 
@@ -15,14 +14,13 @@ export default function Settings() {
   const [hours, setHours] = useState<number[]>(user?.notifyHours ?? []);
   const [name, setName] = useState(user?.displayName ?? '');
   const [msg, setMsg] = useState('');
-  const [grade, setGrade] = useState<number>(gradeAt(user, todayJST()));
 
   useEffect(() => { pushState().then(setPush); }, []);
   if (!user) return null;
 
   const toggleHour = (h: number) => setHours(hours.includes(h) ? hours.filter((x) => x !== h) : [...hours, h].sort((a, b) => a - b));
   const save = async () => {
-    await updateUser(user.uid, { notifyHours: hours, displayName: name, grade, gradeYear: schoolYear(todayJST()) });
+    await updateUser(user.uid, { notifyHours: hours, displayName: name });
     await reload();
     setMsg('保存しました');
   };
@@ -58,14 +56,7 @@ export default function Settings() {
       <section className="card stack">
         <h2>プロフィール</h2>
         <label>表示名<input value={name} onChange={(e) => setName(e.target.value)} /></label>
-        {user.role === 'student' && (
-          <label>学年（4月に自動で進級します）
-            <select value={grade} onChange={(e) => setGrade(Number(e.target.value))}>
-              {GRADES.map((g) => <option key={g.value} value={g.value}>{g.label}</option>)}
-            </select>
-          </label>
-        )}
-        <p className="small muted">{user.email}（{user.role === 'admin' ? '管理者' : '生徒'}）</p>
+        <p className="small muted">{user.email}（{{ admin: '管理者', teacher: '講師（閲覧のみ）', student: '生徒', disabled: '停止中' }[user.role]}）</p>
       </section>
 
       <button className="btn primary" onClick={save}>保存</button>

@@ -72,6 +72,7 @@ export async function createSet(
   const set: Omit<QuizSet, 'id'> = {
     title: input.title, subject: input.subject, createdAt: Date.now(),
     stage: sched.stage, nextDue: sched.nextDue, lastScore: null, lastDoneDay: null,
+    ...(input.mode === 'daily' ? { cycleStart: sched.cycleStart, lastPass: false } : {}),
     reviewCount: 0, notifyCount: 0, activeCount: input.items.length, mode: input.mode,
     ...(input.mode === 'pretest' && input.testDay ? { testDay: input.testDay } : {}),
     ...(input.image ? { image: input.image } : {}),
@@ -106,23 +107,31 @@ export async function saveResult(
   const today = todayJST();
   const batch = writeBatch(db);
   const becameWeak = new Set<string>();
-  const result = { becameWeak: 0, graduated: false };
+  const result = { becameWeak: 0, graduated: false, finalFailed: false };
+  const sched = set && attempt.type === 'review'
+    ? (scheduleAfter(set, attempt.score, today, cfg.intervals, cfg.passRate, cfg.dailyCycle) as Partial<QuizSet> & {
+        nextDue: string; graduated: boolean; finished?: boolean; final?: string; finalFailed?: boolean })
+    : null;
   for (const q of questions) {
     if (!(q.id in results)) continue;
     const st = applyAnswer(q, results[q.id], cfg);
+    // 日頃用の最終チェックで70%未満：間違えた問題は苦手リストへ
+    if (sched?.finalFailed && !results[q.id]) st.weak = true;
     if (st.weak && !q.weak) becameWeak.add(q.id);
     batch.update(doc(qCol(uid), q.id), { ...st });
   }
-  if (set && attempt.type === 'review') {
-    const { finished, ...sched } = scheduleAfter(set, attempt.score, today, cfg.intervals, cfg.passRate);
+  if (set && sched) {
+    const { finished, final, ...rest } = sched;
     // 苦手リストに入った問題は普段の復習から外す
     const all = await listQuestions(uid, { setId: set.id });
     const activeCount = all.filter((q) => !q.weak && !becameWeak.has(q.id)).length;
     batch.update(doc(setsCol(uid), set.id), {
-      ...sched, lastScore: attempt.score, lastDoneDay: today, reviewCount: increment(1), notifyCount: 0, activeCount,
+      ...rest, lastScore: attempt.score, lastDoneDay: today, reviewCount: increment(1), notifyCount: 0, activeCount,
       ...(sched.graduated ? { graduatedAt: today } : {}),
+      ...(sched.finalFailed ? { finalFailedAt: today } : {}),
     });
-    result.graduated = sched.graduated;
+    result.graduated = !!sched.graduated;
+    result.finalFailed = !!sched.finalFailed;
   }
   batch.set(doc(collection(db, 'users', uid, 'attempts')), { ...attempt, day: today });
   await batch.commit();

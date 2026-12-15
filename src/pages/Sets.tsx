@@ -3,18 +3,20 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../auth';
 import { deleteSet, listQuestions, listSets } from '../lib/db';
 import type { Question, QuizSet } from '../lib/types';
-import { MODES, isActive } from '../shared/modes.js';
+import { MODES, dailyFinalDay, isActive } from '../shared/modes.js';
 import { todayJST } from '../lib/date';
 
-function status(s: QuizSet, today: string) {
+function status(s: QuizSet, today: string, cycle?: object) {
   if (s.graduated) return '覚えた（終了）';
+  if (s.finalFailed) return '最終チェック終了（書き出し・苦手へ）';
   if (s.archived || (s.mode === 'pretest' && s.testDay && s.testDay < today)) return 'テスト終了';
   if ((s.activeCount ?? 1) <= 0) return '全問 苦手リストへ';
-  return `次回 ${s.nextDue.slice(5).replace('-', '/')}`;
+  const fin = (s.mode || 'daily') === 'daily' ? dailyFinalDay(s, cycle) : null;
+  return `次回 ${s.nextDue.slice(5).replace('-', '/')}${fin ? (fin === s.nextDue ? '（最終チェック）' : `・最終 ${fin.slice(5).replace('-', '/')}`) : ''}`;
 }
 
 export default function Sets() {
-  const { user } = useAuth();
+  const { user, config } = useAuth();
   const [sets, setSets] = useState<QuizSet[]>([]);
   const [open, setOpen] = useState<string | null>(null);
   const [qs, setQs] = useState<Question[]>([]);
@@ -41,7 +43,7 @@ export default function Sets() {
           <button className="row between plain" onClick={() => toggle(s.id)}>
             <span><span className={`tag mode-${s.mode || 'daily'}`}>{MODES[s.mode || 'daily'].short}</span><span className="tag">{s.subject}</span> {s.title}
               {s.mode === 'pretest' && s.testDay && <span className="small muted">（テスト {s.testDay.slice(5).replace('-', '/')}）</span>}</span>
-            <span className="muted small nowrap">{status(s, today)}</span>
+            <span className="muted small nowrap">{status(s, today, config.dailyCycle)}</span>
           </button>
           {open === s.id && (
             <div className="stack">

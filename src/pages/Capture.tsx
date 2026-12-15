@@ -5,7 +5,7 @@ import { createSet, listEvents } from '../lib/db';
 import { compressImage } from '../lib/image';
 import { aiAvailable, extractCandidates } from '../lib/ocr';
 import { addDays, todayJST } from '../lib/date';
-import { MODES, allowedModesOf, clampTestDay, PRETEST_MAX_DAYS } from '../shared/modes.js';
+import { MODES, allowedModesOf, clampTestDay, cycleOf, PRETEST_MAX_DAYS } from '../shared/modes.js';
 import { nextEvent } from '../shared/levels.js';
 import type { SetMode } from '../lib/types';
 
@@ -71,15 +71,17 @@ export default function Capture() {
       // 保存用はさらに小さく（Firestore 1MB制限）
       const blob = await (await fetch(image)).blob();
       const thumb = await compressImage(blob, 900, 0.6);
-      await createSet(user.uid, config, {
+      const newId = await createSet(user.uid, config, {
         title: title || '無題', subject: subject || 'その他', image: thumb, mode,
         ...(mode === 'pretest' ? { testDay: clampTestDay(today, testDay) } : {}),
         items: selected.map(({ question, answer }) => ({ question: question.trim(), answer: answer.trim() })),
       });
       alert(mode === 'pretest'
         ? `${selected.length}問を「テスト前用」で登録しました。${testDay.slice(5).replace('-', '/')} のテストまで毎日〜数日おきに出題し、テストが終わったら消えます。`
-        : `${selected.length}問を「${MODES[mode].label}」で登録しました。${addDays(today, config.intervals[0]).slice(5).replace('-', '/')} の復習リストに入ります。`);
-      nav('/sets');
+        : mode === 'daily'
+          ? `${selected.length}問を「日頃用」で登録しました。まず今日1回目のテストをしよう。最終チェックは ${addDays(today, cycleOf(config.dailyCycle).finalDay).slice(5).replace('-', '/')} です。`
+          : `${selected.length}問を「${MODES[mode].label}」で登録しました。${addDays(today, config.intervals[0]).slice(5).replace('-', '/')} の復習リストに入ります。`);
+      nav(mode === 'daily' ? `/test/review/${newId}` : '/sets');
     } catch (e: any) {
       setMsg('保存に失敗しました: ' + e.message);
       setStatus('idle');

@@ -59,6 +59,13 @@ export interface QuizSet {
   graduatedAt?: string;
   /** テスト前用：期間が終わった */
   archived?: boolean;
+  /** 日頃用：サイクルの起点（作成日）。最終チェックはこの日から dailyCycle.finalDay 日目 */
+  cycleStart?: string;
+  /** 日頃用：前回が70%以上だったか（2回続けて70%以上なら最終チェックまで出さない） */
+  lastPass?: boolean;
+  /** 日頃用：最終チェックで70%未満だった（書き出し・苦手リストへ。復習からは外れる） */
+  finalFailed?: boolean;
+  finalFailedAt?: string;
 }
 
 export type SetMode = 'daily' | 'pretest' | 'exam';

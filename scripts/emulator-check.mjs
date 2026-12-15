@@ -15,7 +15,8 @@ async function seed() {
   const a = db.doc('users/good');
   await a.set({ role: 'student', displayName: 'まじめ', fcmTokens: [], score: 90, intensity: { level: 3, source: 'rule', reason: '', decidedAt: 0 } });
   await a.collection('sets').doc('s1').set({ title: 'A', stage: 2, nextDue: '2026-12-16', lastDoneDay: y, createdAt: ts('2026-11-20', 10), activeCount: 3 });
-  await a.collection('sets').doc('s2').set({ title: 'B', stage: 3, nextDue: '2026-12-22', lastDoneDay: '2026-12-08', createdAt: ts('2026-11-01', 10), activeCount: 2 });
+  await a.collection('sets').doc('s2d').set({ title: 'B2', mode: 'daily', stage: 2, nextDue: '2026-12-20', cycleStart: '2026-12-01', lastDoneDay: '2026-12-08', lastPass: true, createdAt: ts('2026-12-01', 10), activeCount: 2 });
+  await a.collection('sets').doc('s2').set({ title: 'B', mode: 'exam', stage: 3, nextDue: '2026-12-22', lastDoneDay: '2026-12-08', createdAt: ts('2026-11-01', 10), activeCount: 2 });
   await a.collection('attempts').add({ type: 'review', setId: 's1', day: y, total: 10, correct: 8, score: 0.8, durationSec: 300, aborted: false, startedAt: ts(y, 19) });
   await a.collection('events').add({ type: 'test', title: '期末テスト', start: '2026-12-18', end: '2026-12-22', targetScore: 85, createdBy: 'student', createdAt: 0 });
   for (let i = 1; i <= 13; i++) {
@@ -52,7 +53,8 @@ assert.equal(good.score, 100);
 assert.equal(good.intensity.level, 4, 'テスト8日前なので Lv4');
 assert.equal(good.intensity.source, 'rule');
 const s2 = (await db.doc('users/good/sets/s2').get()).data();
-assert.equal(s2.nextDue, '2026-12-17', 's2：12/08 + Lv4のstage3(9日) = 12/17 に前倒し');
+assert.equal(s2.nextDue, '2026-12-17', 's2（受験用）：12/08 + Lv4のstage3(9日) = 12/17 に前倒し');
+assert.equal((await db.doc('users/good/sets/s2d').get()).data().nextDue, '2026-12-20', '日頃用は強度で動かない（最終チェック日のまま）');
 const glog = await db.collection('users/good/intensityLog').get();
 assert.equal(glog.size, 1);
 assert.equal(glog.docs[0].data().prevLevel, 3);

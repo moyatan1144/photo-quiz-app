@@ -8,7 +8,7 @@ import type { QuizSet } from '../lib/types';
 import { isStandalone } from '../lib/pwa';
 import { openInstallGuide } from '../components/InstallGuide';
 import IntensityBadge from '../components/IntensityBadge';
-import { MODES } from '../shared/modes.js';
+import { MODES, dailyFinalDay } from '../shared/modes.js';
 
 const WD = ['日', '月', '火', '水', '木', '金', '土'];
 
@@ -67,6 +67,9 @@ export default function Home() {
               </div>
               <span className="muted small">
                 {s.lastScore === null ? 'はじめての復習' : `前回 ${Math.round(s.lastScore * 100)}%`}
+                {(s.mode || 'daily') === 'daily' && s.cycleStart && (dailyFinalDay(s, config.dailyCycle) === s.nextDue
+                  ? <span>・<b>最終チェック</b></span>
+                  : <span>・最終チェック {dailyFinalDay(s, config.dailyCycle)!.slice(5).replace('-', '/')}</span>)}
                 {s.mode === 'pretest' && s.testDay && <span>・テストまで{Math.max(0, Math.round((Date.parse(s.testDay) - Date.parse(today)) / 864e5))}日</span>}
                 {s.nextDue < today && <span className="error">（{s.nextDue.slice(5)}から未実施）</span>}
               </span>

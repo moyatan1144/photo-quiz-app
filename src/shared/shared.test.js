@@ -30,7 +30,7 @@ describe('強度', () => {
     expect(ruleLevel({ ...base, score: 30 }).level).toBe(2);
   });
   it('強度を上げると次回日が早まる（今日より前にはしない）', () => {
-    const set = { nextDue: '2026-12-20', lastDoneDay: '2026-12-06', stage: 3 };
+    const set = { mode: 'exam', nextDue: '2026-12-20', lastDoneDay: '2026-12-06', stage: 3 };
     expect(rescheduleSet(set, LEVELS[4].intervals, '2026-12-10', '2026-12-01')).toBe('2026-12-15');
     expect(rescheduleSet(set, LEVELS[5].intervals, '2026-12-15', '2026-12-01')).toBe('2026-12-15');
     expect(rescheduleSet({ ...set, nextDue: '2026-12-09' }, LEVELS[5].intervals, '2026-12-10', '2026-12-01')).toBe('2026-12-09');

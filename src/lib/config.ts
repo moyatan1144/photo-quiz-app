@@ -16,6 +16,8 @@ export interface AppConfig {
   defaultNotifyHours: number[];
   /** タイムアタック時の1問あたり秒数 */
   timeAttackSecPerQuestion: number;
+  /** 日頃用の復習サイクル（作成日からの日数）。省略時は写真の通り（src/shared/modes.js の DEFAULT_DAILY_CYCLE） */
+  dailyCycle?: { retry?: number[]; passGap?: number; finalDay?: number; passRate?: number };
 }
 
 export const DEFAULT_CONFIG: AppConfig = {

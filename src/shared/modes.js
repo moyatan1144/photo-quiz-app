@@ -71,21 +71,66 @@ export function clampTestDay(today, testDay) {
 /** テスト前用の回し方：期間内で 翌日→翌日→2日後→3日後…（テスト日を超えない） */
 export const PRETEST_INTERVALS = [1, 1, 2, 3];
 
+/**
+ * 日頃用の復習サイクル（2026-12-15 クリップボードの写真より）
+ * 作成日を 0 日目として
+ * - 作成した日にまず1回目のテスト
+ * - 70%未満：作成日から retry 日目のうち、今日より後でいちばん近い日（1,3,5,8,12,16 日目 = 例 12/2,4,6,9,13,17）
+ * - 70%以上：passGap 日後。2回続けて70%以上なら最終チェック日まで出さない
+ * - 最終チェック：作成日から finalDay 日目（例 12/1 作成 → 12/20）。どの道すじでもここに集まる
+ *   最終チェックで70%以上 → 覚えた（終了）／70%未満 → 間違えた問題を書き出し、苦手リストへ
+ * 数字は config/app.dailyCycle で上書きできる
+ */
+export const DEFAULT_DAILY_CYCLE = { retry: [1, 3, 5, 8, 12, 16], passGap: 7, finalDay: 19, passRate: 0.7 };
+
+export const cycleOf = (cfg) => ({ ...DEFAULT_DAILY_CYCLE, ...(cfg || {}) });
+
+/** 日頃用の最終チェック日 */
+export const dailyFinalDay = (set, cfg) => (set.cycleStart ? addDays(set.cycleStart, cycleOf(cfg).finalDay) : null);
+
+/**
+ * 日頃用の次の予定
+ * 戻り値：nextDue・lastPass・stage（受けた回数）と、最終チェックなら final: 'pass' | 'fail'
+ */
+export function scheduleDaily(set, score, today, cfg) {
+  const c = cycleOf(cfg);
+  const start = set.cycleStart || today;
+  const final = addDays(start, c.finalDay);
+  const pass = score >= c.passRate;
+  const stage = (set.stage || 0) + 1;
+  if (today >= final) {
+    return { stage, nextDue: final, lastPass: pass, final: pass ? 'pass' : 'fail', cycleStart: start };
+  }
+  let nextDue;
+  if (pass) {
+    nextDue = set.lastPass ? final : addDays(today, c.passGap);
+  } else {
+    nextDue = c.retry.map((d) => addDays(start, d)).find((d) => d > today) || final;
+  }
+  if (nextDue > final) nextDue = final;
+  return { stage, nextDue, lastPass: pass, cycleStart: start };
+}
+
 /** 作成直後の予定 */
 export function initialFor(mode, today, intervals, testDay) {
+  if (mode === 'daily') return { stage: 0, nextDue: today, cycleStart: today, lastPass: false };
   if (mode === 'pretest') return { stage: 0, nextDue: addDays(today, 1) > testDay ? testDay : addDays(today, 1) };
   return { stage: 0, nextDue: addDays(today, intervals[0]) };
 }
 
 /**
- * 復習の結果から次の予定を決める（モード別）
- * - 日頃用：合格で段階を進め、最後の段階で合格したら「覚えた」= graduated（以降は出ない）
+ * 復習の結果から次の予定を決める（テスト前用・受験用。日頃用は scheduleDaily）
+ * - 古い日頃用（cycleStart がない）は scheduleDaily に回し、その日を作成日として新しいサイクルに乗せる
  * - 受験用：最後の段階でも終わらず、最後の間隔で回し続ける
  * - テスト前用：期間内で短い間隔で回す。テスト日以降の予定にはしない
  * 不合格はどのモードも翌日
  */
-export function scheduleAfter(set, score, today, intervals, passRate) {
+export function scheduleAfter(set, score, today, intervals, passRate, dailyCycle) {
   const mode = set.mode || 'daily';
+  if (mode === 'daily') {
+    const r = scheduleDaily(set, score, today, dailyCycle);
+    return { ...r, graduated: r.final === 'pass', ...(r.final === 'fail' ? { finalFailed: true } : {}) };
+  }
   const pass = score >= passRate;
   if (mode === 'pretest') {
     const end = set.testDay;
@@ -106,7 +151,7 @@ export function scheduleAfter(set, score, today, intervals, passRate) {
 /** 普段の復習の対象か（苦手だけになった・覚えた・期間が終わったものは除く） */
 export function isActive(set, today) {
   if ((set.activeCount ?? 1) <= 0) return false;
-  if (set.graduated || set.archived) return false;
+  if (set.graduated || set.archived || set.finalFailed) return false;
   if (set.mode === 'pretest' && set.testDay && set.testDay < today) return false;
   return true;
 }

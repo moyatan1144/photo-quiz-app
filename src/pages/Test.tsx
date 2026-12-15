@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../auth';
 import { getSet, heartbeat, listQuestions, recordAbort, reportAbortToAdmin, saveResult, setPresence } from '../lib/db';
-import { formatDuration } from '../lib/date';
+import { formatDuration, todayJST } from '../lib/date';
+import { cycleOf, dailyFinalDay } from '../shared/modes.js';
 import { isCorrectInput, shuffle } from '../lib/srs';
 import type { Question, QuizSet, TestType } from '../lib/types';
 
@@ -30,7 +31,7 @@ export default function Test() {
   const [timeAttack, setTimeAttack] = useState(sp.get('ta') === '1');
   const [startedAt, setStartedAt] = useState(0);
   const [now, setNow] = useState(Date.now());
-  const [finalScore, setFinalScore] = useState<{ score: number; sec: number; nextDue?: string; becameWeak?: number; graduated?: boolean } | null>(null);
+  const [finalScore, setFinalScore] = useState<{ score: number; sec: number; nextDue?: string; becameWeak?: number; graduated?: boolean; finalFailed?: boolean } | null>(null);
   const [saving, setSaving] = useState(false);
 
   const subject = sp.get('subject') ?? 'all';
@@ -126,7 +127,7 @@ export default function Test() {
         startedAt, finishedAt: Date.now(),
       }, set ?? undefined);
       const fresh = set ? await getSet(user.uid, set.id) : null;
-      setFinalScore({ score, sec, nextDue: fresh?.nextDue, becameWeak: r.becameWeak, graduated: r.graduated });
+      setFinalScore({ score, sec, nextDue: fresh?.nextDue, becameWeak: r.becameWeak, graduated: r.graduated, finalFailed: r.finalFailed });
     } finally {
       setSaving(false);
       setPresence(user.uid, { name: user.displayName, status: 'idle' }).catch(() => {});
@@ -197,17 +198,26 @@ export default function Test() {
   if (phase === 'done' && finalScore) {
     const missed = qs.filter((q) => results[q.id] === false || !(q.id in results));
     const pct = Math.round(finalScore.score * 100);
+    // 日頃用は写真のサイクル（合格ライン70%固定）、ほかは強度の合格ライン
+    const isDaily = !!set && (set.mode || 'daily') === 'daily';
+    const passRate = isDaily ? cycleOf(config.dailyCycle).passRate : config.passRate;
+    const passed = finalScore.score >= passRate;
+    const finalDay = set && isDaily ? dailyFinalDay({ cycleStart: set.cycleStart || todayJST() }, config.dailyCycle) : null;
+    const nd = finalScore.nextDue;
     return (
       <div className="test-card stack">
         <h1>結果</h1>
-        <p className={`big-num ${finalScore.score >= config.passRate ? 'ok' : 'ng'}`}>{pct}<small>%</small></p>
+        <p className={`big-num ${passed ? 'ok' : 'ng'}`}>{pct}<small>%</small></p>
         <p className="center muted">{qs.length - missed.length}/{qs.length}問正解・{formatDuration(finalScore.sec)}</p>
         {finalScore.graduated ? (
-          <p className="center notice">🎉 <b>覚えました！</b> この問題セット（日頃用）は復習を卒業です。</p>
-        ) : set && finalScore.nextDue && (
+          <p className="center notice">🎉 <b>最終チェック合格！</b> この問題セット（日頃用）は覚えたので終わりです。</p>
+        ) : finalScore.finalFailed ? (
+          <p className="notice">📝 最終チェックは{Math.round(passRate * 100)}%に届かなかったよ。<b>下の間違えた問題をノートに書き出そう。</b>間違えた問題は<b>苦手リスト</b>に入れました。</p>
+        ) : set && nd && (
           <p className="center">
-            {finalScore.score >= config.passRate ? '合格！' : `${Math.round(config.passRate * 100)}%に届かなかったので明日もう一度。`}
-            次回は <b>{finalScore.nextDue.slice(5).replace('-', '/')}</b>
+            {passed ? '合格！' : `${Math.round(passRate * 100)}%に届かなかったので、もう一度。`}
+            次回は <b>{nd.slice(5).replace('-', '/')}</b>
+            {isDaily && finalDay && (nd === finalDay ? <>（最終チェック）</> : <><br /><span className="small muted">最終チェック {finalDay.slice(5).replace('-', '/')}</span></>)}
           </p>
         )}
         {!!finalScore.becameWeak && (

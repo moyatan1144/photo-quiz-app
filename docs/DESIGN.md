@@ -52,7 +52,8 @@
 - 実施中は presence を 20秒ごと＋回答ごとに更新。管理者画面は heartbeat が2分以内の人を「実施中」と表示
 
 ## モード（`src/shared/modes.js`）
-- `scheduleAfter`：モード別の次回予定。日頃用は最後の段階で合格→graduated。受験用は最後の間隔で継続。テスト前用は [1,1,2,3] 日で testDay を超えない
+- `scheduleDaily`：日頃用。`cycleStart`（作成日）からの日数で決める。不合格→retry [1,3,5,8,12,16] の次、合格→+7日、`lastPass` が続けば最終日、最終日（+19）以降の回答で pass→graduated／fail→finalFailed（間違えた問題は weak）。`DEFAULT_DAILY_CYCLE` を `config/app.dailyCycle` で上書き
+- `scheduleAfter`：モード別の次回予定（日頃用は scheduleDaily に回す）。受験用は最後の間隔で継続。テスト前用は [1,1,2,3] 日で testDay を超えない
 - `isActive`：復習対象か（苦手だけ・覚えた・終了・テスト日を過ぎたテスト前用を除く）。アプリ・通知・日次集計で共通
 - `allowedModesOf(user)`：生徒が登録できるモード。`users.allowedModes` がなければ日頃用・テスト前用。学年用の `availableModes` は残しているが今は使っていない
 - 日次集計で testDay を過ぎたテスト前用を archived にし、その問題も archived（まとめ・苦手から除外）

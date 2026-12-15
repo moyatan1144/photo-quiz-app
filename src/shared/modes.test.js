@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { availableModes, gradeAt, scheduleAfter, initialFor, isActive, clampTestDay } from './modes.js';
+import { scheduleDaily, dailyFinalDay, availableModes, gradeAt, scheduleAfter, initialFor, isActive, clampTestDay } from './modes.js';
 import { rescheduleSet, LEVELS } from './levels.js';
 
 const I = [1, 3, 7, 14, 30];
@@ -33,9 +33,8 @@ describe('学年と使えるモード', () => {
 
 describe('モード別の復習サイクル', () => {
   const t = '2026-12-14';
-  it('日頃用：最後の段階で合格したら覚えた＝終わり', () => {
-    expect(scheduleAfter({ mode: 'daily', stage: 3 }, 1, t, I, 0.7)).toMatchObject({ stage: 4, graduated: false });
-    expect(scheduleAfter({ mode: 'daily', stage: 4 }, 1, t, I, 0.7)).toMatchObject({ graduated: true });
+  it('日頃用：古いセット（cycleStart なし）はその日から新しいサイクル', () => {
+    expect(scheduleAfter({ mode: 'daily', stage: 4 }, 1, t, I, 0.7)).toMatchObject({ cycleStart: t, nextDue: '2026-12-21', graduated: false });
   });
   it('受験用：覚えても終わらず30日ごとに回し続ける', () => {
     expect(scheduleAfter({ mode: 'exam', stage: 4 }, 1, t, I, 0.7)).toEqual({ stage: 4, nextDue: '2027-01-13', graduated: false });
@@ -51,7 +50,7 @@ describe('モード別の復習サイクル', () => {
   });
   it('テスト前用の作成：明日から。テスト日が明日ならその日', () => {
     expect(initialFor('pretest', t, I, '2026-12-15').nextDue).toBe('2026-12-15');
-    expect(initialFor('daily', t, I).nextDue).toBe('2026-12-15');
+    expect(initialFor('daily', t, I)).toMatchObject({ nextDue: t, cycleStart: t });
   });
   it('期間は1日〜2週間', () => {
     expect(clampTestDay(t, '2026-12-14')).toBe('2026-12-15');
@@ -75,5 +74,52 @@ describe('モードの権限', () => {
   it('管理者が許可したものだけ（並びは固定）', () => {
     expect(allowedModesOf({ allowedModes: ['exam', 'daily'] })).toEqual(['daily', 'exam']);
     expect(allowedModesOf({ allowedModes: ['exam'] })).toEqual(['exam']);
+  });
+});
+
+// 写真の例：12/1(月)に作成 → 最終チェック 12/20(土)
+describe('日頃用の復習サイクル（写真の例）', () => {
+  const start = '2026-12-01';
+  /** 結果の並び（true=70%以上）をたどって、受ける日を順に返す */
+  function walk(results) {
+    let set = { mode: 'daily', cycleStart: start, stage: 0, lastPass: false };
+    let day = start;
+    const days = [day];
+    for (const ok of results) {
+      const r = scheduleDaily(set, ok ? 0.8 : 0.5, day);
+      if (r.final) { days.push(r.final); break; }
+      set = { ...set, ...r };
+      day = r.nextDue;
+      days.push(day.slice(8).replace(/^0/, ''));
+    }
+    return days.slice(1).join(',');
+  }
+  it('70%以上 → 1週間後、2回続けて70%以上 → 最終チェック', () => {
+    expect(walk([true, true, true])).toBe('8,20,pass');
+  });
+  it('70%未満が続くと 2→4→6→9→13→17→20', () => {
+    expect(walk([false, false, false, false, false, false, false, false])).toBe('2,4,6,9,13,17,20,fail');
+  });
+  it('途中で合格すると7日後（2→9、4→11、6→13）、続けて合格で20へ', () => {
+    expect(walk([false, true, true, true])).toBe('2,9,20,pass');
+    expect(walk([false, false, true, true, true])).toBe('2,4,11,20,pass');
+    expect(walk([false, false, false, true, true, false])).toBe('2,4,6,13,20,fail');
+    expect(walk([false, false, false, false, false, false, true, true])).toBe('2,4,6,9,13,17,20,pass');
+  });
+  it('合格のあと不合格なら、次のやり直しの日（8で不合格 → 9）', () => {
+    expect(walk([true, false])).toBe('8,9');
+  });
+  it('遅れて受けても、最終チェック日は動かない', () => {
+    const r = scheduleDaily({ cycleStart: start, stage: 3, lastPass: false }, 0.8, '2026-12-16');
+    expect(r.nextDue).toBe('2026-12-20');
+    expect(dailyFinalDay({ cycleStart: start })).toBe('2026-12-20');
+  });
+  it('最終チェックで70%未満は書き出し＋苦手へ（復習から外れる）', () => {
+    const r = scheduleAfter({ mode: 'daily', cycleStart: start }, 0.5, '2026-12-20', I, 0.9);
+    expect(r).toMatchObject({ finalFailed: true, graduated: false });
+    expect(isActive({ mode: 'daily', finalFailed: true }, '2026-12-21')).toBe(false);
+  });
+  it('合格ラインは強度に関係なく70%', () => {
+    expect(scheduleAfter({ mode: 'daily', cycleStart: start }, 0.75, '2026-12-01', I, 0.9).nextDue).toBe('2026-12-08');
   });
 });

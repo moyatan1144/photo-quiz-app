@@ -151,3 +151,18 @@ table.habit th, table.habit td { padding: 0.35rem 0.2rem; border-bottom: 1px sol
 .card.faded { opacity: 0.6; }
 .seg button:disabled { opacity: 0.35; }
 .nowrap { white-space: nowrap; }
+
+/* 暗記の評価（1=覚えた … 5=超苦手） */
+.mem { display: inline-block; border-radius: 6px; padding: 0.05rem 0.45rem; font-weight: 600; white-space: nowrap; }
+.mem-none { background: #f1f5f9; color: #64748b; }
+.mem-1 { background: #dcfce7; color: #166534; }
+.mem-2 { background: #ecfccb; color: #3f6212; }
+.mem-3 { background: #fef9c3; color: #854d0e; }
+.mem-4 { background: #ffedd5; color: #9a3412; }
+.mem-5 { background: #fee2e2; color: #991b1b; }
+.mem-counts { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0.3rem; }
+.mem-count { display: flex; flex-direction: column; align-items: center; border-radius: 8px; padding: 0.35rem 0.1rem; text-align: center; }
+.mem-count b { font-size: 1.2rem; }
+.chips { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.chips button { border: 1px solid #cbd5e1; background: #fff; border-radius: 999px; padding: 0.35rem 0.8rem; }
+.chips button.on { background: #1e40af; color: #fff; border-color: #1e40af; }

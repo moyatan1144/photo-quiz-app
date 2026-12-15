@@ -9,6 +9,7 @@ import { applyAnswer } from './srs';
 import { initialFor, isActive, scheduleAfter } from '../shared/modes.js';
 import type { SetMode, Attempt, Presence, Question, QuizSet, UserDoc, AdminAlert, TestType, StudyEvent, DailyRecord, IntensityLog } from './types';
 import { levelOf, rescheduleSet } from '../shared/levels.js';
+import { backToDigital } from '../shared/memory.js';
 
 const setsCol = (uid: string) => collection(db, 'users', uid, 'sets');
 const qCol = (uid: string) => collection(db, 'users', uid, 'questions');
@@ -72,7 +73,7 @@ export async function createSet(
   const set: Omit<QuizSet, 'id'> = {
     title: input.title, subject: input.subject, createdAt: Date.now(),
     stage: sched.stage, nextDue: sched.nextDue, lastScore: null, lastDoneDay: null,
-    ...(input.mode === 'daily' ? { cycleStart: sched.cycleStart, lastPass: false } : {}),
+    ...(input.mode !== 'exam' ? { cycleStart: sched.cycleStart, lastPass: false } : {}),
     reviewCount: 0, notifyCount: 0, activeCount: input.items.length, mode: input.mode,
     ...(input.mode === 'pretest' && input.testDay ? { testDay: input.testDay } : {}),
     ...(input.image ? { image: input.image } : {}),
@@ -107,24 +108,28 @@ export async function saveResult(
   const today = todayJST();
   const batch = writeBatch(db);
   const becameWeak = new Set<string>();
-  const result = { becameWeak: 0, graduated: false, finalFailed: false };
+  const weakNow = new Map<string, boolean>();
+  const result = { becameWeak: 0, graduated: false, finalFailed: false, becameSuperWeak: 0, leftWeak: 0 };
   const sched = set && attempt.type === 'review'
     ? (scheduleAfter(set, attempt.score, today, cfg.intervals, cfg.passRate, cfg.dailyCycle) as Partial<QuizSet> & {
-        nextDue: string; graduated: boolean; finished?: boolean; final?: string; finalFailed?: boolean })
+        nextDue: string; graduated: boolean; finished?: boolean; final?: string; finalFailed?: boolean; keepOut?: boolean })
     : null;
   for (const q of questions) {
     if (!(q.id in results)) continue;
     const st = applyAnswer(q, results[q.id], cfg);
     // 日頃用の最終チェックで70%未満：間違えた問題は苦手リストへ
-    if (sched?.finalFailed && !results[q.id]) st.weak = true;
+    if (sched?.finalFailed && !sched.keepOut && !results[q.id] && !st.weak) { st.weak = true; st.weakMiss = 0; }
     if (st.weak && !q.weak) becameWeak.add(q.id);
+    if (st.superWeak && !q.superWeak) result.becameSuperWeak += 1;
+    if (!st.weak && q.weak) result.leftWeak += 1;
+    weakNow.set(q.id, st.weak);
     batch.update(doc(qCol(uid), q.id), { ...st });
   }
   if (set && sched) {
-    const { finished, final, ...rest } = sched;
+    const { finished, final, keepOut, ...rest } = sched;
     // 苦手リストに入った問題は普段の復習から外す
     const all = await listQuestions(uid, { setId: set.id });
-    const activeCount = all.filter((q) => !q.weak && !becameWeak.has(q.id)).length;
+    const activeCount = all.filter((q) => !(weakNow.get(q.id) ?? q.weak)).length;
     batch.update(doc(setsCol(uid), set.id), {
       ...rest, lastScore: attempt.score, lastDoneDay: today, reviewCount: increment(1), notifyCount: 0, activeCount,
       ...(sched.graduated ? { graduatedAt: today } : {}),
@@ -138,6 +143,11 @@ export async function saveResult(
   await refreshSummary(uid, true);
   result.becameWeak = becameWeak.size;
   return result;
+}
+
+/** 超苦手（ノートで暗記）→ 覚えたらアプリの苦手リストで確認に戻す */
+export async function returnToDigital(uid: string, qid: string) {
+  await updateDoc(doc(qCol(uid), qid), backToDigital());
 }
 
 export async function recordAbort(uid: string, attempt: Omit<Attempt, 'id' | 'day'>) {

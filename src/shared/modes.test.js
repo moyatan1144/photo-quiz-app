@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { scheduleDaily, dailyFinalDay, availableModes, gradeAt, scheduleAfter, initialFor, isActive, clampTestDay } from './modes.js';
+import { scheduleDaily, dailyFinalDay, schedulePretest, pretestPlan, availableModes, gradeAt, scheduleAfter, initialFor, isActive, clampTestDay } from './modes.js';
 import { rescheduleSet, LEVELS } from './levels.js';
 
 const I = [1, 3, 7, 14, 30];
@@ -42,15 +42,8 @@ describe('モード別の復習サイクル', () => {
   it('不合格は翌日', () => {
     expect(scheduleAfter({ mode: 'exam', stage: 4 }, 0.5, t, I, 0.7).nextDue).toBe('2026-12-15');
   });
-  it('テスト前用：期間内で回し、テスト日を超えない', () => {
-    const set = { mode: 'pretest', stage: 2, testDay: '2026-12-16' };
-    expect(scheduleAfter(set, 1, t, I, 0.7)).toMatchObject({ stage: 3, nextDue: '2026-12-16' });
-    expect(scheduleAfter({ ...set, stage: 0 }, 1, t, I, 0.7).nextDue).toBe('2026-12-15');
-    expect(scheduleAfter(set, 1, '2026-12-16', I, 0.7).finished).toBe(true);
-  });
-  it('テスト前用の作成：明日から。テスト日が明日ならその日', () => {
-    expect(initialFor('pretest', t, I, '2026-12-15').nextDue).toBe('2026-12-15');
-    expect(initialFor('daily', t, I)).toMatchObject({ nextDue: t, cycleStart: t });
+  it('テスト前用の作成：作成した日に1回目', () => {
+    expect(initialFor('pretest', t, I, '2026-12-21')).toMatchObject({ nextDue: t, cycleStart: t });
   });
   it('期間は1日〜2週間', () => {
     expect(clampTestDay(t, '2026-12-14')).toBe('2026-12-15');
@@ -121,5 +114,35 @@ describe('日頃用の復習サイクル（写真の例）', () => {
   });
   it('合格ラインは強度に関係なく70%', () => {
     expect(scheduleAfter({ mode: 'daily', cycleStart: start }, 0.75, '2026-12-01', I, 0.9).nextDue).toBe('2026-12-08');
+  });
+});
+
+describe('テスト前用：○日で覚える', () => {
+  const start = '2026-12-01';
+  function walk(days, results) {
+    let set = { mode: 'pretest', cycleStart: start, testDay: `2026-12-${String(1 + days).padStart(2, '0')}`, stage: 0 };
+    let day = start; const out = [];
+    for (const ok of results) {
+      const r = scheduleAfter(set, ok ? 0.8 : 0.5, day, I, 0.7);
+      if (r.final) { out.push(r.final); break; }
+      set = { ...set, ...r }; day = r.nextDue; out.push(Number(day.slice(8)));
+    }
+    return out.join(',');
+  }
+  it('予定日：1週間=1,2,4,6,7 日目／2週間=1,2,4,6,9,12,14 日目／3日=1,2,3 日目', () => {
+    expect(pretestPlan(7)).toEqual([1, 2, 4, 6, 7]);
+    expect(pretestPlan(14)).toEqual([1, 2, 4, 6, 9, 12, 14]);
+    expect(pretestPlan(3)).toEqual([1, 2, 3]);
+  });
+  it('1週間で覚える：全部合格なら 2,3,5,7,8(期日) → 覚えた', () => {
+    expect(walk(7, Array(7).fill(true))).toBe('2,3,5,7,8,pass');
+  });
+  it('70%未満なら翌日もう一度、そのあと予定に戻る', () => {
+    expect(walk(7, [true, false, true, true, true, true, true])).toBe('2,3,5,7,8,pass');
+    expect(walk(7, [true, true, false, true, true, true, true])).toBe('2,3,4,5,7,8,pass');
+  });
+  it('期日の最終チェックで未満なら書き出しだけ（苦手リストには入れない）', () => {
+    const r = scheduleAfter({ mode: 'pretest', cycleStart: start, testDay: '2026-12-08' }, 0.5, '2026-12-08', I, 0.7);
+    expect(r).toMatchObject({ final: 'fail', finalFailed: true, keepOut: true });
   });
 });

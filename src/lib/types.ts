@@ -82,6 +82,12 @@ export interface Question {
   createdAt: number;
   /** テスト前用の期間が終わった問題（まとめテスト・苦手からも外す） */
   archived?: boolean;
+  /** 直近の結果（新しいものが最後、最大5件）。5段階の評価に使う */
+  recent?: boolean[];
+  /** 苦手リストに入ってからのミス回数 */
+  weakMiss?: number;
+  /** 超苦手：アプリでは覚えられないと判断 → ノートで暗記（アプリの出題から外す） */
+  superWeak?: boolean;
 }
 
 export type TestType = 'review' | 'weekly' | 'weak';

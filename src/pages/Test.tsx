@@ -31,7 +31,7 @@ export default function Test() {
   const [timeAttack, setTimeAttack] = useState(sp.get('ta') === '1');
   const [startedAt, setStartedAt] = useState(0);
   const [now, setNow] = useState(Date.now());
-  const [finalScore, setFinalScore] = useState<{ score: number; sec: number; nextDue?: string; becameWeak?: number; graduated?: boolean; finalFailed?: boolean } | null>(null);
+  const [finalScore, setFinalScore] = useState<{ score: number; sec: number; nextDue?: string; becameWeak?: number; graduated?: boolean; finalFailed?: boolean; becameSuperWeak?: number; leftWeak?: number } | null>(null);
   const [saving, setSaving] = useState(false);
 
   const subject = sp.get('subject') ?? 'all';
@@ -50,7 +50,8 @@ export default function Test() {
         list = q.filter((x) => !x.weak); // 苦手リストの問題は普段の復習に出さない
       } else {
         const all = await listQuestions(user.uid, type === 'weak' ? { weak: true } : undefined);
-        list = all.filter((q) => (type === 'weak' || q.missCount >= config.weeklyMinMiss) && (subject === 'all' || q.subject === subject));
+        // 超苦手（ノートで暗記中）はアプリでは出さない
+        list = all.filter((q) => !q.superWeak && (type === 'weak' || q.missCount >= config.weeklyMinMiss) && (subject === 'all' || q.subject === subject));
       }
       setPool(list);
       go(list.length ? 'intro' : 'empty');
@@ -127,7 +128,7 @@ export default function Test() {
         startedAt, finishedAt: Date.now(),
       }, set ?? undefined);
       const fresh = set ? await getSet(user.uid, set.id) : null;
-      setFinalScore({ score, sec, nextDue: fresh?.nextDue, becameWeak: r.becameWeak, graduated: r.graduated, finalFailed: r.finalFailed });
+      setFinalScore({ score, sec, nextDue: fresh?.nextDue, becameWeak: r.becameWeak, graduated: r.graduated, finalFailed: r.finalFailed, becameSuperWeak: r.becameSuperWeak, leftWeak: r.leftWeak });
     } finally {
       setSaving(false);
       setPresence(user.uid, { name: user.displayName, status: 'idle' }).catch(() => {});
@@ -199,7 +200,7 @@ export default function Test() {
     const missed = qs.filter((q) => results[q.id] === false || !(q.id in results));
     const pct = Math.round(finalScore.score * 100);
     // 日頃用は写真のサイクル（合格ライン70%固定）、ほかは強度の合格ライン
-    const isDaily = !!set && (set.mode || 'daily') === 'daily';
+    const isDaily = !!set && (set.mode || 'daily') !== 'exam';
     const passRate = isDaily ? cycleOf(config.dailyCycle).passRate : config.passRate;
     const passed = finalScore.score >= passRate;
     const finalDay = set && isDaily ? dailyFinalDay({ cycleStart: set.cycleStart || todayJST() }, config.dailyCycle) : null;
@@ -210,15 +211,22 @@ export default function Test() {
         <p className={`big-num ${passed ? 'ok' : 'ng'}`}>{pct}<small>%</small></p>
         <p className="center muted">{qs.length - missed.length}/{qs.length}問正解・{formatDuration(finalScore.sec)}</p>
         {finalScore.graduated ? (
-          <p className="center notice">🎉 <b>最終チェック合格！</b> この問題セット（日頃用）は覚えたので終わりです。</p>
+          <p className="center notice">🎉 <b>最終チェック合格！</b> この問題セットは覚えたので終わりです。</p>
         ) : finalScore.finalFailed ? (
-          <p className="notice">📝 最終チェックは{Math.round(passRate * 100)}%に届かなかったよ。<b>下の間違えた問題をノートに書き出そう。</b>間違えた問題は<b>苦手リスト</b>に入れました。</p>
+          <p className="notice">📝 最終チェックは{Math.round(passRate * 100)}%に届かなかったよ。<b>下の間違えた問題をノートに書き出そう。</b>
+            {set?.mode !== 'pretest' && <>間違えた問題は<b>苦手リスト</b>に入れました。</>}</p>
         ) : set && nd && (
           <p className="center">
             {passed ? '合格！' : `${Math.round(passRate * 100)}%に届かなかったので、もう一度。`}
             次回は <b>{nd.slice(5).replace('-', '/')}</b>
             {isDaily && finalDay && (nd === finalDay ? <>（最終チェック）</> : <><br /><span className="small muted">最終チェック {finalDay.slice(5).replace('-', '/')}</span></>)}
           </p>
+        )}
+        {!!finalScore.becameSuperWeak && (
+          <p className="notice small">✍️ {finalScore.becameSuperWeak}問は何度やっても覚えられなかったので<b>超苦手</b>にしました。アプリでは出さないので、<b>ノートに書いて覚えよう</b>。覚えたら苦手リストの画面から「アプリで確認する」を押してね。</p>
+        )}
+        {!!finalScore.leftWeak && (
+          <p className="notice small">👍 {finalScore.leftWeak}問は3回つづけて正解したので、苦手リストから外しました。</p>
         )}
         {!!finalScore.becameWeak && (
           <p className="notice small">{finalScore.becameWeak}問が累計{config.weakThreshold}回ミスになったので<b>苦手リスト</b>に移しました。苦手リストから練習しよう。</p>

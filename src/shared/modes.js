@@ -1,7 +1,7 @@
 // 問題セットのモード（日頃用／テスト前用／受験用）と学年による使える期間
 export const MODES = {
   daily: { label: '日頃用', short: '日頃', note: '覚えたら終わり。定期テスト向け' },
-  pretest: { label: 'テスト前用', short: 'テスト前', note: '期間限定でサイクルを回す。テスト日が終わったら消える' },
+  pretest: { label: 'テスト前用', short: 'テスト前', note: '「1週間で覚える」のように期日を決めて詰めて回す。期日が終わったら消える' },
   exam: { label: '受験用', short: '受験', note: '覚えても復習サイクルを続ける' },
 };
 
@@ -68,8 +68,34 @@ export function clampTestDay(today, testDay) {
   return testDay < min ? min : testDay > max ? max : testDay;
 }
 
-/** テスト前用の回し方：期間内で 翌日→翌日→2日後→3日後…（テスト日を超えない） */
-export const PRETEST_INTERVALS = [1, 1, 2, 3];
+/**
+ * テスト前用：「○日で覚える」。期日（testDay）を最終チェックにして、そこまで詰めて回す
+ * - 作成日から 1,2,4,6,9,12 日目（期日より前のもの）＋期日 に出題
+ * - 70%以上 → 次の予定日、70%未満 → 翌日もう一度（期日は超えない）
+ * - 期日の最終チェック：70%以上 → 覚えた／未満 → 間違えた問題を書き出し
+ * 例：1週間 → 1,2,4,6,7 日目、2週間 → 1,2,4,6,9,12,14 日目
+ */
+export const PRETEST_PLAN = [1, 2, 4, 6, 9, 12];
+export const PRETEST_CHOICES = [3, 7, 14];
+export const pretestPlan = (days) => [...PRETEST_PLAN.filter((d) => d < days), days];
+const daysBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
+
+export function schedulePretest(set, score, today, passRate = 0.7) {
+  const end = set.testDay;
+  const start = set.cycleStart || today;
+  const pass = score >= passRate;
+  const stage = (set.stage || 0) + 1;
+  if (today >= end) return { stage, nextDue: end, lastPass: pass, final: pass ? 'pass' : 'fail', cycleStart: start, finished: true };
+  let nextDue;
+  if (pass) {
+    const plan = pretestPlan(Math.max(1, daysBetween(start, end)));
+    nextDue = plan.map((d) => addDays(start, d)).find((d) => d > today) || end;
+  } else {
+    nextDue = addDays(today, 1);
+  }
+  if (nextDue > end) nextDue = end;
+  return { stage, nextDue, lastPass: pass, cycleStart: start };
+}
 
 /**
  * 日頃用の復習サイクル（2026-12-15 クリップボードの写真より）
@@ -114,7 +140,8 @@ export function scheduleDaily(set, score, today, cfg) {
 /** 作成直後の予定 */
 export function initialFor(mode, today, intervals, testDay) {
   if (mode === 'daily') return { stage: 0, nextDue: today, cycleStart: today, lastPass: false };
-  if (mode === 'pretest') return { stage: 0, nextDue: addDays(today, 1) > testDay ? testDay : addDays(today, 1) };
+  // テスト前用も作成した日に1回目
+  if (mode === 'pretest') return { stage: 0, nextDue: today, cycleStart: today, lastPass: false };
   return { stage: 0, nextDue: addDays(today, intervals[0]) };
 }
 
@@ -133,11 +160,9 @@ export function scheduleAfter(set, score, today, intervals, passRate, dailyCycle
   }
   const pass = score >= passRate;
   if (mode === 'pretest') {
-    const end = set.testDay;
-    if (today >= end) return { stage: set.stage || 0, nextDue: end, graduated: false, finished: true };
-    const stage = pass ? Math.min((set.stage || 0) + 1, PRETEST_INTERVALS.length - 1) : 0;
-    const nd = addDays(today, pass ? PRETEST_INTERVALS[stage] : 1);
-    return { stage, nextDue: nd > end ? end : nd, graduated: false };
+    const r = schedulePretest(set, score, today, cycleOf(dailyCycle).passRate);
+    // テスト前用は期日のあと消えるので、最終チェックで未満でも苦手リストには入れない（書き出しだけ）
+    return { ...r, graduated: r.final === 'pass', ...(r.final === 'fail' ? { finalFailed: true, keepOut: true } : {}) };
   }
   if (!pass) return { stage: 0, nextDue: addDays(today, intervals[0]), graduated: false };
   const last = intervals.length - 1;

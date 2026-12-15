@@ -58,6 +58,12 @@
 - `allowedModesOf(user)`：生徒が登録できるモード。`users.allowedModes` がなければ日頃用・テスト前用。学年用の `availableModes` は残しているが今は使っていない
 - 日次集計で testDay を過ぎたテスト前用を archived にし、その問題も archived（まとめ・苦手から除外）
 
+## 暗記の評価（`src/shared/memory.js`）
+- `recordAnswer`：1問の結果を反映。`recent`（直近5件）・`weak`・`weakMiss`（苦手に入ってからのミス）・`superWeak` を更新
+- `memoryLevel`：5段階（superWeak→5、weak→4、直近3連続正解→1、正答率で2〜4）。記録がない古い問題は累計から
+- `backToDigital`：超苦手 → 苦手リストに戻す
+- テスト前用：`schedulePretest`（modes.js）。`pretestPlan(日数)` = [1,2,4,6,9,12] のうち期日より前＋期日
+
 ## 権限（role）
 - `student` 生徒／`admin` 教室アカウント（全操作）／`teacher` 講師（閲覧のみ）／`disabled` 停止した講師
 - ルールの `isStaff()`（admin・teacher）は生徒データ・presence・adminAlerts を読める。書き込みは今までどおり admin だけ

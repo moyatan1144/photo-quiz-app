@@ -4,7 +4,7 @@ import { doc, getDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useAuth } from '../auth';
 import {
-  isActiveSet, listAttempts, listDaily, listEvents, listIntensityLog, listSets, setIntensityByAdmin, unlockIntensity,
+  isActiveSet, listAttempts, listQuestions, listDaily, listEvents, listIntensityLog, listSets, setIntensityByAdmin, unlockIntensity,
 } from '../lib/db';
 import { addDays, formatDuration, todayJST } from '../lib/date';
 import { remindAvailable, sendRemind } from '../lib/remind';
@@ -15,7 +15,9 @@ import { updateUser } from '../lib/db';
 import FourWeekCalendar from '../components/FourWeekCalendar';
 import EventsEditor from '../components/EventsEditor';
 import { ScoreBadge } from './Admin';
-import type { Attempt, DailyRecord, IntensityLog, QuizSet, StudyEvent, UserDoc } from '../lib/types';
+import MemoryBadge, { MemoryCounts } from '../components/MemoryBadge';
+import { levelCounts } from '../shared/memory.js';
+import type { Attempt, Question, DailyRecord, IntensityLog, QuizSet, StudyEvent, UserDoc } from '../lib/types';
 
 const T = { review: '復習', weekly: 'まとめ', weak: '苦手' } as const;
 const SRC = { ai: 'AI', rule: '自動（ルール）', admin: '管理者' } as const;
@@ -30,6 +32,7 @@ export default function AdminStudent() {
   const [daily, setDaily] = useState<DailyRecord[]>([]);
   const [logs, setLogs] = useState<IntensityLog[]>([]);
   const [events, setEvents] = useState<StudyEvent[]>([]);
+  const [qs, setQs] = useState<Question[]>([]);
   const [info, setInfo] = useState('');
   const [k, setK] = useState(0);
   const today = todayJST();
@@ -50,6 +53,7 @@ export default function AdminStudent() {
     listDaily(uid, addDays(today, -59), today).then(setDaily);
     listIntensityLog(uid).then(setLogs);
     listEvents(uid).then(setEvents);
+    listQuestions(uid).then(setQs);
   }
   useEffect(() => { load(); }, [uid]);
 
@@ -134,6 +138,22 @@ export default function AdminStudent() {
             );
           })}
         </div>
+      </section>
+
+      <section className="card stack">
+        <h2>暗記の評価（問題ごと・{qs.length}問）</h2>
+        <p className="small muted">直近5回の結果から自動で判断（1=覚えた … 5=超苦手）。超苦手はアプリでは出さず、ノートで暗記に切り替えています。</p>
+        <MemoryCounts counts={levelCounts(qs)} />
+        {qs.some((q) => q.superWeak) && (
+          <details>
+            <summary>超苦手の問題（{qs.filter((q) => q.superWeak).length}問）</summary>
+            <ol className="qlist">
+              {qs.filter((q) => q.superWeak).map((q) => (
+                <li key={q.id}><span className="tag">{q.subject}</span>{q.question}<br /><span className="answer">{q.answer}</span> <MemoryBadge q={q} /></li>
+              ))}
+            </ol>
+          </details>
+        )}
       </section>
 
       <section className="card stack">

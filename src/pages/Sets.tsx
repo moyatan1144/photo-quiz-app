@@ -4,6 +4,7 @@ import { useAuth } from '../auth';
 import { deleteSet, listQuestions, listSets } from '../lib/db';
 import type { Question, QuizSet } from '../lib/types';
 import { MODES, dailyFinalDay, isActive } from '../shared/modes.js';
+import MemoryBadge from '../components/MemoryBadge';
 import { todayJST } from '../lib/date';
 
 function status(s: QuizSet, today: string, cycle?: object) {
@@ -11,7 +12,7 @@ function status(s: QuizSet, today: string, cycle?: object) {
   if (s.finalFailed) return '最終チェック終了（書き出し・苦手へ）';
   if (s.archived || (s.mode === 'pretest' && s.testDay && s.testDay < today)) return 'テスト終了';
   if ((s.activeCount ?? 1) <= 0) return '全問 苦手リストへ';
-  const fin = (s.mode || 'daily') === 'daily' ? dailyFinalDay(s, cycle) : null;
+  const fin = (s.mode || 'daily') === 'daily' ? dailyFinalDay(s, cycle) : s.mode === 'pretest' ? s.testDay ?? null : null;
   return `次回 ${s.nextDue.slice(5).replace('-', '/')}${fin ? (fin === s.nextDue ? '（最終チェック）' : `・最終 ${fin.slice(5).replace('-', '/')}`) : ''}`;
 }
 
@@ -52,7 +53,7 @@ export default function Sets() {
                 {qs.map((q) => (
                   <li key={q.id}>
                     {q.question}<br /><span className="answer">{q.answer}</span>
-                    <span className="small muted"> ミス{q.missCount}回{q.weak ? '・苦手' : ''}</span>
+                    <div className="row between"><MemoryBadge q={q} /><span className="small muted">ミス{q.missCount}回</span></div>
                   </li>
                 ))}
               </ol>

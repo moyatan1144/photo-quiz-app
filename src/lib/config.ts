@@ -6,6 +6,8 @@ export interface AppConfig {
   intervals: number[];
   /** 累計ミスがこの回数に達した問題は苦手リストへ（普段の復習・通知から外れる） */
   weakThreshold: number;
+  /** 苦手リストに入ってからこの回数まちがえたら超苦手（アプリでは無理と判断してノートで暗記） */
+  superWeakMiss: number;
   /** 1つの問題セットについて送る未実施通知の上限（回数。実施するとリセット） */
   maxNotifyPerSet: number;
   /** 週末まとめテストの対象：累計ミスがこの回数以上 */
@@ -24,6 +26,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   passRate: 0.7,
   intervals: [1, 3, 7, 14, 30],
   weakThreshold: 5,
+  superWeakMiss: 3,
   maxNotifyPerSet: 5,
   weeklyMinMiss: 2,
   weeklyDay: 0,

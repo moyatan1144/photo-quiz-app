@@ -5,7 +5,7 @@ import { createSet, listEvents } from '../lib/db';
 import { compressImage } from '../lib/image';
 import { aiAvailable, extractCandidates } from '../lib/ocr';
 import { addDays, todayJST } from '../lib/date';
-import { MODES, allowedModesOf, clampTestDay, cycleOf, PRETEST_MAX_DAYS } from '../shared/modes.js';
+import { MODES, allowedModesOf, clampTestDay, cycleOf, pretestPlan, PRETEST_CHOICES, PRETEST_MAX_DAYS } from '../shared/modes.js';
 import { nextEvent } from '../shared/levels.js';
 import type { SetMode } from '../lib/types';
 
@@ -77,11 +77,11 @@ export default function Capture() {
         items: selected.map(({ question, answer }) => ({ question: question.trim(), answer: answer.trim() })),
       });
       alert(mode === 'pretest'
-        ? `${selected.length}問を「テスト前用」で登録しました。${testDay.slice(5).replace('-', '/')} のテストまで毎日〜数日おきに出題し、テストが終わったら消えます。`
+        ? `${selected.length}問を「テスト前用」で登録しました。まず今日1回目のテストをしよう。${clampTestDay(today, testDay).slice(5).replace('-', '/')} が最終チェックで、そのあとは消えます。`
         : mode === 'daily'
           ? `${selected.length}問を「日頃用」で登録しました。まず今日1回目のテストをしよう。最終チェックは ${addDays(today, cycleOf(config.dailyCycle).finalDay).slice(5).replace('-', '/')} です。`
           : `${selected.length}問を「${MODES[mode].label}」で登録しました。${addDays(today, config.intervals[0]).slice(5).replace('-', '/')} の復習リストに入ります。`);
-      nav(mode === 'daily' ? `/test/review/${newId}` : '/sets');
+      nav(mode !== 'exam' ? `/test/review/${newId}` : '/sets');
     } catch (e: any) {
       setMsg('保存に失敗しました: ' + e.message);
       setStatus('idle');
@@ -119,11 +119,26 @@ export default function Capture() {
                 ))}
               </fieldset>
               <p className="small muted">{MODES[mode].note}{modes.length < 3 && '（押せないモードは先生の許可が必要です）'}</p>
-              {mode === 'pretest' && (
-                <label>テスト日（明日〜2週間後）
-                  <input type="date" value={testDay} min={addDays(today, 1)} max={addDays(today, PRETEST_MAX_DAYS)} onChange={(e) => setTestDay(e.target.value)} />
-                </label>
-              )}
+              {mode === 'pretest' && (() => {
+                const days = Math.round((Date.parse(clampTestDay(today, testDay)) - Date.parse(today)) / 864e5);
+                const plan = pretestPlan(days).map((d) => addDays(today, d).slice(5).replace('-', '/'));
+                return (
+                  <div className="stack">
+                    <span>何日で覚える？</span>
+                    <div className="chips">
+                      {PRETEST_CHOICES.map((n) => (
+                        <button key={n} type="button" className={days === n ? 'on' : ''} onClick={() => setTestDay(addDays(today, n))}>
+                          {n === 7 ? '1週間' : n === 14 ? '2週間' : `${n}日`}
+                        </button>
+                      ))}
+                    </div>
+                    <label className="small">期日（テスト日）を指定：明日〜2週間後
+                      <input type="date" value={testDay} min={addDays(today, 1)} max={addDays(today, PRETEST_MAX_DAYS)} onChange={(e) => setTestDay(e.target.value)} />
+                    </label>
+                    <p className="small muted">今日 → {plan.join(' → ')}（最終チェック）。70%未満なら翌日もう一度。</p>
+                  </div>
+                );
+              })()}
               <label>タイトル<input value={title} onChange={(e) => setTitle(e.target.value)} /></label>
               <label>科目
                 <input list="subjects" value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="例: 社会" />

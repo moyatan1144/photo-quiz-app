@@ -1,5 +1,6 @@
 import { AppConfig } from './config';
 import { addDays } from './date';
+import { recordAnswer } from '../shared/memory.js';
 
 export interface SetSchedule {
   stage: number;
@@ -28,13 +29,14 @@ export interface QuestionStats {
   missCount: number;
   correctCount: number;
   weak: boolean;
+  recent?: boolean[];
+  weakMiss?: number;
+  superWeak?: boolean;
 }
 
-/** 1問の結果を反映。累計ミスが閾値に達したら苦手リスト入り */
-export function applyAnswer(q: QuestionStats, correct: boolean, cfg: AppConfig): QuestionStats {
-  const missCount = q.missCount + (correct ? 0 : 1);
-  const correctCount = q.correctCount + (correct ? 1 : 0);
-  return { missCount, correctCount, weak: q.weak || missCount >= cfg.weakThreshold };
+/** 1問の結果を反映（苦手・超苦手の判定は src/shared/memory.js） */
+export function applyAnswer(q: QuestionStats, correct: boolean, cfg: AppConfig): Required<QuestionStats> {
+  return recordAnswer(q, correct, cfg) as Required<QuestionStats>;
 }
 
 export function isDue(s: { nextDue: string }, today: string): boolean {

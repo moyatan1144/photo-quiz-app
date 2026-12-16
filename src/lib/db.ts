@@ -23,21 +23,39 @@ export async function loadConfig(): Promise<AppConfig> {
   }
 }
 
-export async function ensureUser(uid: string, email: string, displayName: string): Promise<UserDoc> {
+/** ログインした人のユーザー情報。まだなければ null（教室コードを入れて生徒になる） */
+export async function ensureUser(uid: string): Promise<UserDoc | null> {
   const ref = doc(db, 'users', uid);
   const snap = await getDoc(ref);
-  if (snap.exists()) {
-    await updateDoc(ref, { lastActiveAt: Date.now() });
-    return { ...(snap.data() as UserDoc), uid };
-  }
-  const u: UserDoc = {
-    uid, email, displayName: displayName || email.split('@')[0], role: 'student',
+  if (!snap.exists()) return null;
+  await updateDoc(ref, { lastActiveAt: Date.now() });
+  return { ...(snap.data() as UserDoc), uid };
+}
+
+/** 教室コードは大文字・空白なしで扱う */
+export const normalizeClassCode = (s: string) => s.normalize('NFKC').replace(/\s/g, '').toUpperCase();
+
+/**
+ * 教室コードを入れて生徒として登録する。
+ * コードが正しいかはセキュリティルールが secrets/classCode と照らして判断する（生徒はコードを読めない）
+ */
+export async function joinClass(uid: string, email: string, displayName: string, code: string): Promise<UserDoc> {
+  const u: UserDoc & { classCode: string } = {
+    uid, email, displayName: displayName.trim() || email.split('@')[0], role: 'student',
     notifyHours: DEFAULT_CONFIG.defaultNotifyHours, fcmTokens: [], installed: false,
-    createdAt: Date.now(), lastActiveAt: Date.now(),
+    createdAt: Date.now(), lastActiveAt: Date.now(), classCode: normalizeClassCode(code),
   };
-  await setDoc(ref, u);
+  await setDoc(doc(db, 'users', uid), u);
   return u;
 }
+
+/** 教室コード（管理者だけが読み書きできる） */
+export async function getClassCode(): Promise<string> {
+  const snap = await getDoc(doc(db, 'secrets', 'classCode'));
+  return snap.exists() ? (snap.data().code as string) : '';
+}
+export const setClassCode = (code: string) =>
+  setDoc(doc(db, 'secrets', 'classCode'), { code: normalizeClassCode(code), updatedAt: Date.now() });
 
 export const updateUser = (uid: string, data: Partial<UserDoc>) => updateDoc(doc(db, 'users', uid), data as any);
 export const addFcmToken = (uid: string, token: string) =>

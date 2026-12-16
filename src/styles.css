@@ -166,3 +166,10 @@ table.habit th, table.habit td { padding: 0.35rem 0.2rem; border-bottom: 1px sol
 .chips { display: flex; flex-wrap: wrap; gap: 0.4rem; }
 .chips button { border: 1px solid #cbd5e1; background: #fff; border-radius: 999px; padding: 0.35rem 0.8rem; }
 .chips button.on { background: #1e40af; color: #fff; border-color: #1e40af; }
+
+/* ログイン中の種類（生徒／管理者／講師） */
+.rolebar { display: flex; justify-content: space-between; gap: 0.5rem; font-size: 0.78rem; padding: 0.3rem 1rem; padding-top: calc(0.3rem + env(safe-area-inset-top)); }
+.rolebar span:first-child { font-weight: 700; }
+.role-student { background: #dbeafe; color: #1e40af; }
+.role-admin { background: #fee2e2; color: #991b1b; }
+.role-teacher { background: #ede9fe; color: #5b21b6; }

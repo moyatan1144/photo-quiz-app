@@ -14,9 +14,12 @@ const Admin = lazy(() => import('./pages/Admin'));
 const CalendarPage = lazy(() => import('./pages/CalendarPage'));
 const AdminStudent = lazy(() => import('./pages/AdminStudent'));
 import InstallGuide from './components/InstallGuide';
+import JoinClass from './pages/JoinClass';
+
+const ROLE_LABEL: Record<string, string> = { student: '生徒', admin: '管理者（教室）', teacher: '講師・閲覧のみ', disabled: '停止中' };
 
 function Shell() {
-  const { user, fbUser, loading, logout } = useAuth();
+  const { user, fbUser, loading, logout, needsJoin } = useAuth();
   const loc = useLocation();
   if (!firebaseConfigured)
     return (
@@ -27,6 +30,7 @@ function Shell() {
     );
   if (loading) return <div className="center muted">読み込み中…</div>;
   if (!fbUser) return <Login />;
+  if (!user && needsJoin) return <JoinClass />;
   if (!user) return <div className="center muted">ユーザー情報を準備中…</div>;
 
   const inTest = loc.pathname.startsWith('/test/');
@@ -43,6 +47,12 @@ function Shell() {
   return (
     <>
       {!inTest && <InstallGuide />}
+      {!inTest && (
+        <div className={`rolebar role-${user.role}`}>
+          <span>{ROLE_LABEL[user.role] ?? user.role}</span>
+          <span className="muted">{user.displayName}</span>
+        </div>
+      )}
       <main className={inTest ? 'test-root' : 'page'}>
         <Suspense fallback={<div className="center muted">読み込み中…</div>}>
         <Routes>

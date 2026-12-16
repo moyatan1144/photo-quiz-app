@@ -8,6 +8,7 @@ import { doc, setDoc, updateDoc, getDoc, addDoc, collection } from 'firebase/fir
 const env = await initializeTestEnvironment({ projectId: 'demo-rules', firestore: { rules: readFileSync('firestore.rules', 'utf8') } });
 await env.withSecurityRulesDisabled(async (c) => {
   const f = c.firestore();
+  await setDoc(doc(f, 'secrets/classCode'), { code: 'AB12CD' });
   await setDoc(doc(f, 'users/stu'), { role: 'student', displayName: '生徒', score: 50 });
   await setDoc(doc(f, 'users/other'), { role: 'student', displayName: '別の生徒' });
   await setDoc(doc(f, 'users/adm'), { role: 'admin', displayName: '教室' });
@@ -22,6 +23,9 @@ const oth = env.authenticatedContext('other').firestore();
 const tea = env.authenticatedContext('tea').firestore();
 const off = env.authenticatedContext('off').firestore();
 const newT = env.authenticatedContext('newteacher').firestore();
+const j1 = env.authenticatedContext('join1').firestore();
+const j2 = env.authenticatedContext('join2').firestore();
+const j3 = env.authenticatedContext('join3').firestore();
 const checks = [
   ['生徒は通知時刻を変えられる', assertSucceeds(updateDoc(doc(stu, 'users/stu'), { notifyHours: [8] }))],
   ['生徒は自分を管理者にできない', assertFails(updateDoc(doc(stu, 'users/stu'), { role: 'admin' }))],
@@ -50,6 +54,14 @@ const checks = [
   ['講師は記録を既読にできない', assertFails(updateDoc(doc(tea, 'adminAlerts/a1'), { read: true }))],
   ['講師は自分を管理者にできない', assertFails(updateDoc(doc(tea, 'users/tea'), { role: 'admin' }))],
   ['停止した講師は生徒を見られない', assertFails(getDoc(doc(off, 'users/stu')))],
+  ['教室コードが正しければ生徒として登録できる', assertSucceeds(setDoc(doc(j1, 'users/join1'), { role: 'student', classCode: 'AB12CD', displayName: '新入生' }))],
+  ['教室コードが違うと登録できない', assertFails(setDoc(doc(j2, 'users/join2'), { role: 'student', classCode: 'XXXXXX' }))],
+  ['教室コードなしでは登録できない', assertFails(setDoc(doc(j3, 'users/join3'), { role: 'student' }))],
+  ['生徒は教室コードを読めない', assertFails(getDoc(doc(stu, 'secrets/classCode')))],
+  ['講師も教室コードを読めない', assertFails(getDoc(doc(tea, 'secrets/classCode')))],
+  ['管理者は教室コードを読める', assertSucceeds(getDoc(doc(adm, 'secrets/classCode')))],
+  ['管理者は教室コードを変えられる', assertSucceeds(setDoc(doc(adm, 'secrets/classCode'), { code: 'ZZ99ZZ' }))],
+  ['生徒は教室コードを変えられない', assertFails(setDoc(doc(stu, 'secrets/classCode'), { code: 'HACK' }))],
 ];
 let ng = 0;
 for (const [name, p] of checks) {

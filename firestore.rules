@@ -17,10 +17,19 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    // 教室コードなど、生徒に見せない値（管理者のみ）
+    match /secrets/{id} {
+      allow read, write: if isAdmin();
+    }
+
     match /users/{uid} {
       allow read: if isSelf(uid) || isStaff();
       // 自分で作るときは必ず生徒。管理者は講師アカウントを作れる
-      allow create: if (isSelf(uid) && request.resource.data.role == 'student')
+      // 生徒は教室コード（secrets/classCode）が合っているときだけ登録できる
+      allow create: if (isSelf(uid) && request.resource.data.role == 'student'
+                        && request.resource.data.classCode is string
+                        && exists(/databases/$(database)/documents/secrets/classCode)
+                        && request.resource.data.classCode == get(/databases/$(database)/documents/secrets/classCode).data.code)
                     || (isAdmin() && request.resource.data.role == 'teacher');
       // 本人は role・強度・スコア・AI提案・使えるモードを変えられない
       allow update: if (isSelf(uid) && !request.resource.data.diff(resource.data).affectedKeys()

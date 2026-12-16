@@ -64,6 +64,11 @@
 - `backToDigital`：超苦手 → 苦手リストに戻す
 - テスト前用：`schedulePretest`（modes.js）。`pretestPlan(日数)` = [1,2,4,6,9,12] のうち期日より前＋期日
 
+## 教室コード
+- `secrets/classCode`（{ code }）は管理者だけが読み書きできる
+- 生徒の `users/{uid}` 作成はルールで `classCode == secrets/classCode.code` を確認（ルールの get() は読み取り権限と関係なく読める）。生徒の端末はコードを知らなくても照合できる
+- アプリ側：`ensureUser` はユーザー情報がなければ null → `JoinClass` 画面 → `joinClass` で作成。拒否されたら「教室コードが違います」
+
 ## 権限（role）
 - `student` 生徒／`admin` 教室アカウント（全操作）／`teacher` 講師（閲覧のみ）／`disabled` 停止した講師
 - ルールの `isStaff()`（admin・teacher）は生徒データ・presence・adminAlerts を読める。書き込みは今までどおり admin だけ

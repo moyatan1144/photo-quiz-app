@@ -5,6 +5,7 @@ import { todayJST } from '../lib/date';
 import { DEFAULT_REMIND, remindAvailable, sendRemind } from '../lib/remind';
 import type { AdminAlert, Presence, UserDoc } from '../lib/types';
 import { useAuth } from '../auth';
+import ClassCodeCard from '../components/ClassCodeCard';
 import TeacherManager from '../components/TeacherManager';
 import { DEFAULT_SCORE } from '../shared/score.js';
 
@@ -91,7 +92,7 @@ export default function Admin() {
         <button className={tab === 'live' ? 'on' : ''} onClick={() => setTab('live')}>実施中{live.length ? `(${live.length})` : ''}</button>
         <button className={tab === 'students' ? 'on' : ''} onClick={() => setTab('students')}>全生徒</button>
         <button className={tab === 'aborted' ? 'on' : ''} onClick={() => setTab('aborted')}>記録{unreadAborts ? `(${unreadAborts})` : ''}</button>
-        {isAdmin && <button className={tab === 'staff' ? 'on' : ''} onClick={() => setTab('staff')}>講師</button>}
+        {isAdmin && <button className={tab === 'staff' ? 'on' : ''} onClick={() => setTab('staff')}>アカウント</button>}
       </div>
 
       {tab === 'undone' && (
@@ -152,7 +153,7 @@ export default function Admin() {
         </>
       )}
 
-      {tab === 'staff' && isAdmin && <TeacherManager />}
+      {tab === 'staff' && isAdmin && <><ClassCodeCard /><TeacherManager /></>}
 
       {tab === 'live' && (
         <ul className="list">

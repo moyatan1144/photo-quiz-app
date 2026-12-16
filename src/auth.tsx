@@ -12,6 +12,8 @@ interface Ctx {
   user: UserDoc | null;
   config: AppConfig;
   loading: boolean;
+  /** ログインしたがまだ生徒登録していない（教室コードの入力が必要） */
+  needsJoin: boolean;
   /** 管理者（変更できる） */
   isAdmin: boolean;
   /** 講師（管理画面を見るだけ） */
@@ -28,13 +30,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<UserDoc | null>(null);
   const [config, setConfig] = useState<AppConfig>(DEFAULT_CONFIG);
   const [loading, setLoading] = useState(true);
+  const [needsJoin, setNeedsJoin] = useState(false);
 
   async function load(u: User) {
-    const [doc, cfg] = await Promise.all([
-      ensureUser(u.uid, u.email ?? '', u.displayName ?? ''),
-      loadConfig(),
-    ]);
+    const [doc, cfg] = await Promise.all([ensureUser(u.uid), loadConfig()]);
     setUser(doc);
+    setNeedsJoin(!doc);
+    if (!doc) return;
     // 生徒の暗記強度に合わせて間隔・合格ラインを差し替える
     const lv = levelOf((cfg as any).levels, doc.intensity?.level ?? 3);
     setConfig({ ...cfg, intervals: lv.intervals, passRate: lv.passRate });
@@ -47,12 +49,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (u) {
           try {
             await load(u);
-            refreshToken(u.uid);
+            refreshToken(u.uid).catch(() => {});
             listenForeground();
           } catch (e) {
             console.error(e);
           }
-        } else setUser(null);
+        } else { setUser(null); setNeedsJoin(false); }
         setLoading(false);
       }),
     [],
@@ -61,7 +63,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   return (
     <AuthCtx.Provider
       value={{
-        fbUser, user, config, loading,
+        fbUser, user, config, loading, needsJoin,
         isAdmin: user?.role === 'admin',
         readOnly: user?.role === 'teacher',
         reload: async () => { if (fbUser) await load(fbUser); },

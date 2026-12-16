@@ -9,7 +9,7 @@ import { MODES, allowedModesOf, clampTestDay, cycleOf, pretestPlan, PRETEST_CHOI
 import { nextEvent } from '../shared/levels.js';
 import type { SetMode } from '../lib/types';
 
-interface Item { question: string; answer: string; checked: boolean }
+interface Item { question: string; answer: string; checked: boolean; missed?: boolean }
 
 const SUBJECTS = ['国語', '数学', '英語', '理科', '社会', 'その他'];
 
@@ -40,7 +40,8 @@ export default function Capture() {
   async function onFile(f?: File) {
     if (!f) return;
     setMsg('');
-    const img = await compressImage(f);
+    // AI が小さい文字も読めるように少し大きめで送る（保存用は別に小さくする）
+    const img = await compressImage(f, 1600, 0.8);
     setImage(img);
     setTitle(`${todayJST().slice(5).replace('-', '/')} の問題`);
     if (!aiAvailable) {
@@ -50,8 +51,9 @@ export default function Capture() {
     setStatus('reading');
     try {
       const r = await extractCandidates(img);
-      if (r.subject) setSubject(SUBJECTS.includes(r.subject) ? r.subject : r.subject);
-      setItems(r.items.map((i) => ({ ...i, checked: true })));
+      if (r.subject) setSubject(r.subject);
+      // 間違えていた問題を先頭に
+      setItems([...r.items].sort((a, b) => Number(!!b.missed) - Number(!!a.missed)).map((i) => ({ ...i, checked: true })));
       if (r.items.length === 0) setMsg('問題を読み取れませんでした。手入力で追加できます。');
     } catch (e: any) {
       setMsg(e.message);
@@ -96,8 +98,8 @@ export default function Capture() {
         <>
           <button className="btn primary big" onClick={() => fileRef.current?.click()}>📷 カメラで撮る / 写真を選ぶ</button>
           <p className="muted small">
-            {aiAvailable ? '写真の中の問題をAIが読み取り、一問一答の候補を作ります。問題化したいものを選んでください。'
-              : 'AI読み取りは未設定です。写真を見ながら問題と答えを入力できます。'}
+            {aiAvailable ? '解いた問題を撮ると、AIが読み取って一問一答の候補を作ります。赤ペンで直した正しい答えを使い、間違えた問題には印がつきます。問題化したいものを選んでください。'
+              : 'AI読み取りがまだ設定されていません（先生に伝えてください）。写真を見ながら問題と答えを入力できます。'}
           </p>
         </>
       ) : (
@@ -149,9 +151,15 @@ export default function Capture() {
                 <h2>問題を選ぶ（{selected.length}/{items.length}）</h2>
                 <button className="link small" onClick={() => setItems(items.map((i) => ({ ...i, checked: !items.every((x) => x.checked) })))}>全選択/解除</button>
               </div>
+              {items.some((i) => i.missed) && (
+                <button className="link small" onClick={() => setItems(items.map((i) => ({ ...i, checked: !!i.missed })))}>
+                  ✗ 間違えた問題だけ選ぶ（{items.filter((i) => i.missed).length}問）
+                </button>
+              )}
               {items.map((it, i) => (
                 <div key={i} className={`card qedit ${it.checked ? '' : 'off'}`}>
-                  <label className="row"><input type="checkbox" checked={it.checked} onChange={(e) => update(i, { checked: e.target.checked })} /> 問題化する</label>
+                  <label className="row"><input type="checkbox" checked={it.checked} onChange={(e) => update(i, { checked: e.target.checked })} /> 問題化する
+                    {it.missed && <span className="tag miss">✗ 間違えた</span>}</label>
                   <textarea placeholder="問題" value={it.question} onChange={(e) => update(i, { question: e.target.value })} rows={2} />
                   <input placeholder="答え（別解は / で区切る）" value={it.answer} onChange={(e) => update(i, { answer: e.target.value })} />
                   {it.answer.includes('(推定)') && <p className="small error">AIが推定した答えです。確認してください。</p>}

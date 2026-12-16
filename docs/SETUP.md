@@ -40,8 +40,13 @@
 4. 管理者画面の「アカウント」タブで **教室コード** を作る（作るまで生徒は登録できない）。生徒には URL と教室コードを伝える
 5. 講師は、管理者画面の「アカウント」タブから作る（閲覧のみ）。Authentication でメール/パスワードのログインが有効になっていること
 
-## ステップ5（あとで）：AI読み取り
-1. https://aistudio.google.com/apikey でキー作成 → GitHub Secrets `GEMINI_API_KEY`
+## 入口（URL）
+- 生徒用：`https://<プロジェクトID>.web.app/`（Google/メールで登録 → 教室コードで参加）
+- 管理者・講師用：`https://<プロジェクトID>.web.app/admin`（ログインのみ。登録・Googleログインは出さない）
+
+## ステップ5：AI読み取り（写真 → 一問一答）
+1. https://aistudio.google.com/apikey でキー作成 → GitHub Secrets `GEMINI_API_KEY`（キーはチャットに貼らない）
+   → GitHub の Actions →「アプリのデプロイ」→ Run workflow で作り直すと有効になる
 2. https://console.cloud.google.com/apis/credentials でそのキーを開き、
    「アプリケーションの制限」→ ウェブサイト → `https://<プロジェクトID>.web.app/*` と `https://<プロジェクトID>.firebaseapp.com/*`
 

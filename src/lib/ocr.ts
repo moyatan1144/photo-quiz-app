@@ -2,6 +2,8 @@
 export interface Candidate {
   question: string;
   answer: string;
+  /** 写真の中で間違えていた問題（×・赤ペンの訂正がある） */
+  missed?: boolean;
 }
 
 const KEY = import.meta.env.VITE_GEMINI_API_KEY as string | undefined;
@@ -9,12 +11,17 @@ const MODEL = (import.meta.env.VITE_GEMINI_MODEL as string | undefined) || 'gemi
 
 export const aiAvailable = Boolean(KEY);
 
-const PROMPT = `この画像は学習用の問題集・ノート・プリントの写真です。
-写っている問題をすべて読み取り、一問一答形式（1つの問いに1つの短い答え）に変換してください。
-- 画像内に答えが書かれていればそれを使い、無ければ一般的に正しい答えを推定してください（推定した場合は answer の末尾に「(推定)」と付ける）
-- 選択肢問題は選択肢を問題文に含めてください
-- 図やグラフが必要で文字だけでは解けない問題は除外してください
-- 出力は JSON のみ：{"subject":"推定した科目名","items":[{"question":"...","answer":"..."}]}`;
+const PROMPT = `この画像は、生徒が解いた問題（問題集・プリント・ノート・テストなど）の写真です。
+写っている問題を読み取り、暗記用の一問一答（1つの問いに1つの短い答え）に変換してください。
+- 答えは「正しい答え」を使う。赤ペンの訂正・丸つけ・解答欄・模範解答があればそれを優先し、×がついた生徒の誤答は使わない
+- 写真に正しい答えが無ければ一般的に正しい答えを推定し、answer の末尾に「(推定)」と付ける
+- ×・赤ペンの訂正など、生徒が間違えていた問題は "missed": true、それ以外は false
+- 1つの問題に覚えることが複数あるときは、別々の一問一答に分ける
+- 問題文は写真を見なくても答えられるように補う（「下線部①」「右の地図」などは、その内容を問題文に書き足す）
+- 選択肢問題は選択肢を問題文に含める
+- 図やグラフが無いと解けない問題、長い計算が必要な問題は除外する
+- 答えは短く（語句・数値・記号）。漢字で書くものは漢字で
+- 出力は JSON のみ：{"subject":"国語/数学/英語/理科/社会/その他 のどれか","items":[{"question":"...","answer":"...","missed":false}]}`;
 
 export async function extractCandidates(dataUrl: string): Promise<{ subject: string; items: Candidate[] }> {
   if (!KEY) throw new Error('AIキーが未設定です（手入力で作成してください）');
@@ -29,6 +36,7 @@ export async function extractCandidates(dataUrl: string): Promise<{ subject: str
     }),
   });
   if (res.status === 429) throw new Error('AIの無料枠の上限に達しました。少し時間をおくか手入力してください');
+  if (res.status === 400 || res.status === 403) throw new Error(`AIのキーが使えません (${res.status})。先生に伝えてください。いまは手入力で作成できます`);
   if (!res.ok) throw new Error(`読み取りに失敗しました (${res.status})`);
   const json = await res.json();
   const text: string = json.candidates?.[0]?.content?.parts?.map((p: any) => p.text ?? '').join('') ?? '';
@@ -45,7 +53,7 @@ export function parseCandidates(text: string): { subject: string; items: Candida
       subject: typeof obj.subject === 'string' ? obj.subject : '',
       items: items
         .filter((i: any) => i && typeof i.question === 'string' && i.question.trim())
-        .map((i: any) => ({ question: String(i.question).trim(), answer: String(i.answer ?? '').trim() })),
+        .map((i: any) => ({ question: String(i.question).trim(), answer: String(i.answer ?? '').trim(), ...(i.missed === true ? { missed: true } : {}) })),
     };
   } catch {
     return { subject: '', items: [] };

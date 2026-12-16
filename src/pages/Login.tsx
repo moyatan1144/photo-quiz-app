@@ -13,7 +13,8 @@ const MESSAGES: Record<string, string> = {
   'auth/invalid-email': 'メールアドレスの形式が正しくありません',
 };
 
-export default function Login() {
+/** staff=true は教室（管理者・講師）用の入口：登録・Googleログインは出さない */
+export default function Login({ staff = false }: { staff?: boolean }) {
   const [mode, setMode] = useState<'login' | 'signup'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -57,10 +58,18 @@ export default function Login() {
     <div className="page login">
       <img src="/icon.svg" width={72} height={72} alt="" />
       <h1>写真一問一答</h1>
-      <p className="muted">撮るだけで問題に。忘れる前に復習。</p>
+      {staff ? (
+        <p className="notice">🏫 <b>教室の管理ページ</b>（管理者・講師用）</p>
+      ) : (
+        <p className="muted">撮るだけで問題に。忘れる前に復習。</p>
+      )}
 
-      <button className="btn google" onClick={google} disabled={busy}>Googleでログイン</button>
-      <div className="divider">または</div>
+      {!staff && (
+        <>
+          <button className="btn google" onClick={google} disabled={busy}>Googleでログイン</button>
+          <div className="divider">または</div>
+        </>
+      )}
 
       <form onSubmit={submit} className="stack">
         {mode === 'signup' && (
@@ -73,14 +82,17 @@ export default function Login() {
         <button className="btn primary" disabled={busy}>{mode === 'signup' ? '登録する' : 'ログイン'}</button>
       </form>
 
-      <button className="link" onClick={() => setMode(mode === 'login' ? 'signup' : 'login')}>
-        {mode === 'login' ? 'はじめての人はこちら（メールで登録）' : 'すでに登録済みの人はこちら'}
-      </button>
+      {!staff && (
+        <button className="link" onClick={() => setMode(mode === 'login' ? 'signup' : 'login')}>
+          {mode === 'login' ? 'はじめての人はこちら（メールで登録）' : 'すでに登録済みの人はこちら'}
+        </button>
+      )}
       {mode === 'login' && email && (
         <button className="link small" onClick={() => run(async () => { await sendPasswordResetEmail(auth, email); setErr('再設定メールを送りました'); })}>
           パスワードを忘れた
         </button>
       )}
+      {staff ? <a className="link small" href="/">生徒の方はこちら</a> : <a className="link small muted" href="/admin">教室の先生はこちら</a>}
     </div>
   );
 }

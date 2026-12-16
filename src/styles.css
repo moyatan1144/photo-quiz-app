@@ -173,3 +173,5 @@ table.habit th, table.habit td { padding: 0.35rem 0.2rem; border-bottom: 1px sol
 .role-student { background: #dbeafe; color: #1e40af; }
 .role-admin { background: #fee2e2; color: #991b1b; }
 .role-teacher { background: #ede9fe; color: #5b21b6; }
+
+.tag.miss { background: #fee2e2; color: #991b1b; margin-left: auto; }

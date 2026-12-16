@@ -29,8 +29,17 @@ function Shell() {
       </div>
     );
   if (loading) return <div className="center muted">読み込み中…</div>;
-  if (!fbUser) return <Login />;
-  if (!user && needsJoin) return <JoinClass />;
+  // /admin から始まるURLは教室（管理者・講師）用の入口
+  const staffEntry = loc.pathname.startsWith('/admin');
+  if (!fbUser) return <Login staff={staffEntry} />;
+  if (!user && needsJoin)
+    return staffEntry ? (
+      <div className="page stack">
+        <h1>教室の管理ページ</h1>
+        <p>このアカウントは管理者・講師として登録されていません。生徒の方は <a href="/">生徒用のページ</a> から教室コードを入れて参加してください。</p>
+        <button className="btn" onClick={logout}>ログアウト</button>
+      </div>
+    ) : <JoinClass />;
   if (!user) return <div className="center muted">ユーザー情報を準備中…</div>;
 
   const inTest = loc.pathname.startsWith('/test/');

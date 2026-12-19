@@ -70,6 +70,12 @@ export default function Login() {
       <img src="/icon.svg" width={72} height={72} alt="" />
       <h1>写真一問一答</h1>
       {HEAD[ENTRY]}
+      {ENTRY !== 'owner' && (
+        <p className="small muted">
+          はじめての人：Google でログインするか、「はじめての人はこちら」から<b>自分で決めたパスワード</b>で登録 →
+          次の画面で{ENTRY === 'student' ? '生徒用コード' : '教室用（講師用）コード'}を入れます。コードはパスワードではありません。
+        </p>
+      )}
 
       <button className="btn google" onClick={google} disabled={busy}>Googleでログイン</button>
       <div className="divider">または</div>

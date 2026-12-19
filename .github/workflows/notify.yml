@@ -36,7 +36,7 @@ jobs:
           node-version: 22
           cache: npm
       - if: steps.check.outputs.ok == 'true'
-        run: npm ci --omit=optional
+        run: npm ci
       - if: steps.check.outputs.ok == 'true'
         run: node scripts/notify.mjs
         env:

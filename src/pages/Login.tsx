@@ -11,6 +11,10 @@ const MESSAGES: Record<string, string> = {
   'auth/email-already-in-use': 'このメールアドレスは登録済みです。ログインしてください',
   'auth/weak-password': 'パスワードは6文字以上にしてください',
   'auth/invalid-email': 'メールアドレスの形式が正しくありません',
+  'auth/operation-not-allowed': 'このログイン方法はまだ使えるようになっていません。先生に伝えてください（Firebase の Authentication でログイン方法を有効にする必要があります）',
+  'auth/popup-closed-by-user': 'ログインの画面が閉じられました。もう一度お試しください',
+  'auth/network-request-failed': '通信できませんでした。電波の良いところでもう一度お試しください',
+  'auth/too-many-requests': '何度も失敗したので少し時間をおいてからお試しください',
 };
 
 /** staff=true は教室（管理者・講師）用の入口：登録・Googleログインは出さない */

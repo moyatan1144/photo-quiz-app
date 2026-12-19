@@ -1,0 +1,23 @@
+name: アカウントの確認（読むだけ）
+on:
+  workflow_dispatch:
+    inputs:
+      email:
+        description: '確かめるメールアドレス'
+        required: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --omit=optional
+      - env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          EMAIL: ${{ inputs.email }}
+        run: node scripts/account-check.mjs "$EMAIL"

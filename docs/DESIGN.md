@@ -20,7 +20,7 @@
 ## データ（Firestore）
 | パス | 内容 |
 |---|---|
-| `users/{uid}` | 名前・メール・role(student/admin)・notifyHours・fcmTokens・installed・summary・lastRemindedAt |
+| `users/{uid}` | 名前・メール・role(owner/admin/teacher/disabled/student)・classroomId・joinCode・notifyHours・fcmTokens・installed・summary・lastRemindedAt |
 | `users/{uid}/sets/{id}` | 問題セット：title・subject・image・stage・nextDue(YYYY-MM-DD JST)・lastScore・notifyCount・activeCount・mode(daily/pretest/exam)・testDay・graduated・archived |
 | `users/{uid}/questions/{id}` | setId・subject・question・answer・missCount・correctCount・weak |
 | `users/{uid}/attempts/{id}` | 受験記録：type(review/weekly/weak)・score・durationSec・timeAttack・aborted・day |
@@ -64,21 +64,26 @@
 - `backToDigital`：超苦手 → 苦手リストに戻す
 - テスト前用：`schedulePretest`（modes.js）。`pretestPlan(日数)` = [1,2,4,6,9,12] のうち期日より前＋期日
 
-## 入口とログインの分離
-- `src/firebase.ts`：URL が `/admin` で始まると Firebase アプリを `staff` という名前で起動。ログイン情報は アプリ名ごとに保存されるので、生徒用（既定の名前）と別になる
-- 管理側のページはすべて `/admin` の下（`/admin/settings` など）。再読み込みしても管理用のログインのまま
-- 管理用はマニフェストを `manifest-admin.webmanifest`（start_url `/admin`）に差し替え
+## 入口とログインの分離（`src/firebase.ts`・`src/lib/roles.ts`）
+- URL で入口を決める：`/owner` → owner、`/classroom`（と以前の `/admin`）→ classroom、それ以外 → student
+- 入口ごとに Firebase アプリの名前を変える（`owner`／`staff`／既定）。ログイン情報はアプリ名ごとに保存されるので別々になる
+- 入れる立場：student 入口＝student、classroom 入口＝admin・teacher、owner 入口＝owner（`ENTRY_ROLES`）
+- マニフェストは `manifest-classroom.webmanifest`（start `/classroom`）／`manifest-owner.webmanifest`（start `/owner`）
 
-## 教室コード
-- `secrets/classCode`（{ code }）は管理者だけが読み書きできる
-- 生徒の `users/{uid}` 作成はルールで `classCode == secrets/classCode.code` を確認（ルールの get() は読み取り権限と関係なく読める）。生徒の端末はコードを知らなくても照合できる
-- アプリ側：`ensureUser` はユーザー情報がなければ null → `JoinClass` 画面 → `joinClass` で作成。拒否されたら「教室コードが違います」
+## 教室とコード
+- `classrooms/{cid}` { name }：管理者が作る
+- `classroomCodes/{cid}` { admin, teacher, student }：管理者と、その教室の教室アカウントが読める。教室は student・teacher だけ変えられる
+- `joinCodes/{code}` { classroomId, role }：get はログインした人なら誰でも、list は不可（コードを知らないと見つからない）。作成・削除は管理者、教室は自分の教室の student/teacher 用だけ
+- 登録：`users/{uid}` を作るときにルールで `joinCodes/{joinCode}` の role・classroomId と一致するか確認（`joinWithCode`）
+- 教室を作る・コードを作り直すのは batch 1回（classroomCodes 更新＋新しい joinCode＋古い joinCode 削除）
+- `presence`・`adminAlerts` に classroomId を入れ、教室ごとに読む（`adminAlerts` は classroomId＋createdAt の複合インデックス）
 
 ## 権限（role）
-- `student` 生徒／`admin` 教室アカウント（全操作）／`teacher` 講師（閲覧のみ）／`disabled` 停止した講師
-- ルールの `isStaff()`（admin・teacher）は生徒データ・presence・adminAlerts を読める。書き込みは今までどおり admin だけ
-- 講師の作成：管理者の画面で別の Firebase App インスタンスを使って Auth ユーザーを作り（管理者のログインが切り替わらないように）、`users/{uid}` に role teacher で保存。ルールで admin だけが role teacher の作成を許可
-- 生徒は `allowedModes` を自分で変えられない
+- `owner` 管理者／`admin` 教室（classroomId あり。なければ以前の教室アカウント＝管理者として扱う）／`teacher` 講師（見るだけ）／`disabled` 停止／`student` 生徒
+- ルール：`isOwner()`、`isClassStaff(cid)`（admin・teacher）、`isClassAdmin(cid)`、`canView(uid)`・`canManage(uid)` で生徒のデータを教室ごとに絞る
+- 教室は生徒の classroomId・joinCode を変えられない。役割は講師⇔停止だけ変えられる
+- 生徒は role・classroomId・allowedModes・強度などを自分で変えられない
+- 通知ボタン（Worker）：教室は自分の教室の生徒にだけ送れる。日次の要注意プッシュは管理者には全部、教室には自分の教室の分だけ
 
 ## 日次集計（`scripts/daily.mjs`、毎時スクリプトの中でその日最初の実行時に1回）
 1. 前日の受験記録から習慣データを作成（予定セット＝前日に解いたセット＋前日終了時点の未実施）
@@ -90,7 +95,7 @@
 
 ## 検証
 - `npx firebase emulators:exec --only firestore --project demo-pqa "node scripts/emulator-check.mjs"`：日次集計
-- `scripts/rules-check.mjs`：セキュリティルール（13項目）
+- `scripts/rules-check.mjs`：セキュリティルール（61項目。管理者・教室・講師・生徒・コード登録）
 
 ## 通知
 ### 定時（`scripts/notify.mjs`、GitHub Actions 毎時）

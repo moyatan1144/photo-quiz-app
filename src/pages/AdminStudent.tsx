@@ -22,7 +22,7 @@ import type { Attempt, Question, DailyRecord, IntensityLog, QuizSet, StudyEvent,
 const T = { review: '復習', weekly: 'まとめ', weak: '苦手' } as const;
 const SRC = { ai: 'AI', rule: '自動（ルール）', admin: '管理者' } as const;
 
-export default function AdminStudent() {
+export default function AdminStudent({ base }: { base: string }) {
   const { uid = '' } = useParams();
   const { config, readOnly } = useAuth();
   const threshold: number = (config as any).score?.threshold ?? DEFAULT_SCORE.threshold;
@@ -94,7 +94,7 @@ export default function AdminStudent() {
 
   return (
     <div className="stack">
-      <Link to="/admin" className="link small">← 一覧へ</Link>
+      <Link to={base} className="link small">← 一覧へ</Link>
       <h1><ScoreBadge score={u.score} threshold={threshold} /> {u.displayName}</h1>
       <p className="small muted">{u.email}・通知 {u.notifyHours?.join('時, ')}時・端末{u.fcmTokens?.length ?? 0}台</p>
       {(u.fcmTokens?.length ?? 0) > 0 && remindAvailable && !readOnly && (

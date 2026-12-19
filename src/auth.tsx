@@ -1,7 +1,8 @@
 import { createContext, useContext, useEffect, useState, ReactNode } from 'react';
 import { onAuthStateChanged, signOut, User } from 'firebase/auth';
 import { auth } from './firebase';
-import { ensureUser, loadConfig } from './lib/db';
+import { ensureUser, getClassroom, loadConfig } from './lib/db';
+import { roleOf } from './lib/roles';
 import { AppConfig, DEFAULT_CONFIG } from './lib/config';
 import type { UserDoc } from './lib/types';
 import { levelOf } from './shared/levels.js';
@@ -14,10 +15,16 @@ interface Ctx {
   loading: boolean;
   /** ログインしたがまだ生徒登録していない（教室コードの入力が必要） */
   needsJoin: boolean;
-  /** 管理者（変更できる） */
+  /** 実際の立場（以前の教室アカウントは owner） */
+  role: string | null;
+  /** 管理者（全部の教室） */
+  isOwner: boolean;
+  /** 生徒のデータを操作できる（管理者・教室） */
   isAdmin: boolean;
-  /** 講師（管理画面を見るだけ） */
+  /** 講師（見るだけ） */
   readOnly: boolean;
+  /** 所属している教室の名前 */
+  classroomName: string;
   reload: () => Promise<void>;
   logout: () => Promise<void>;
 }
@@ -31,12 +38,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [config, setConfig] = useState<AppConfig>(DEFAULT_CONFIG);
   const [loading, setLoading] = useState(true);
   const [needsJoin, setNeedsJoin] = useState(false);
+  const [classroomName, setClassroomName] = useState('');
 
   async function load(u: User) {
     const [doc, cfg] = await Promise.all([ensureUser(u.uid), loadConfig()]);
     setUser(doc);
     setNeedsJoin(!doc);
     if (!doc) return;
+    if (doc.classroomId) getClassroom(doc.classroomId).then((c) => setClassroomName(c?.name ?? '')).catch(() => {});
+    else setClassroomName('');
     // 生徒の暗記強度に合わせて間隔・合格ラインを差し替える
     const lv = levelOf((cfg as any).levels, doc.intensity?.level ?? 3);
     setConfig({ ...cfg, intervals: lv.intervals, passRate: lv.passRate });
@@ -64,8 +74,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     <AuthCtx.Provider
       value={{
         fbUser, user, config, loading, needsJoin,
-        isAdmin: user?.role === 'admin',
-        readOnly: user?.role === 'teacher',
+        role: roleOf(user),
+        isOwner: roleOf(user) === 'owner',
+        isAdmin: roleOf(user) === 'owner' || roleOf(user) === 'admin',
+        readOnly: roleOf(user) === 'teacher',
+        classroomName,
         reload: async () => { if (fbUser) await load(fbUser); },
         logout: () => signOut(auth),
       }}

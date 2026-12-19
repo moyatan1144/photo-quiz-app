@@ -1,84 +1,126 @@
 rules_version = '2';
+// 立場は3つ（＋講師）
+//  管理者 owner   ：教室を作る・全部の教室を見て操作できる（以前の「教室アカウント」= classroomId のない admin も管理者扱い）
+//  教室   admin   ：自分の教室（classroomId）の生徒を見て操作できる
+//  講師   teacher ：自分の教室の生徒を見るだけ
+//  生徒   student ：自分のデータだけ
+// 教室・講師・生徒は、管理者や教室が発行したコード（joinCodes/{コード}）を入れて登録する
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
-    function isAdmin() {
-      return signedIn() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
-    }
     function isSelf(uid) { return signedIn() && request.auth.uid == uid; }
-    // 講師（閲覧のみ）も含めた「見てよい人」
-    function isStaff() {
-      return signedIn() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['admin', 'teacher'];
+    function mePath() { return /databases/$(database)/documents/users/$(request.auth.uid); }
+    function hasMe() { return signedIn() && exists(mePath()); }
+    function me() { return get(mePath()).data; }
+    function myCid() { return me().get('classroomId', ''); }
+    function isOwner() {
+      return hasMe() && (me().role == 'owner' || (me().role == 'admin' && myCid() == ''));
     }
+    function isClassStaff(cid) { return hasMe() && cid != '' && me().role in ['admin', 'teacher'] && myCid() == cid; }
+    function isClassAdmin(cid) { return hasMe() && cid != '' && me().role == 'admin' && myCid() == cid; }
+    function cidOf(uid) { return get(/databases/$(database)/documents/users/$(uid)).data.get('classroomId', ''); }
+    // その生徒を見てよい／操作してよい
+    function canView(uid) { return isOwner() || isClassStaff(cidOf(uid)); }
+    function canManage(uid) { return isOwner() || isClassAdmin(cidOf(uid)); }
+    function codePath(code) { return /databases/$(database)/documents/joinCodes/$(code); }
 
     // 調整値（管理者のみ変更）
     match /config/{id} {
       allow read: if signedIn();
-      allow write: if isAdmin();
+      allow write: if isOwner();
+    }
+    match /secrets/{id} {
+      allow read, write: if isOwner();
     }
 
-    // 教室コードなど、生徒に見せない値（管理者のみ）
-    match /secrets/{id} {
-      allow read, write: if isAdmin();
+    // 教室（名前は所属している人が読める）
+    match /classrooms/{cid} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+    // 教室ごとのコード（教室用・講師用・生徒用）。管理者とその教室だけが見られる
+    match /classroomCodes/{cid} {
+      allow read: if isOwner() || isClassAdmin(cid);
+      allow create, delete: if isOwner();
+      // 教室は生徒用・講師用のコードを作り直せる（教室用のコードは管理者だけ）
+      allow update: if isOwner()
+                    || (isClassAdmin(cid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['student', 'teacher', 'updatedAt']));
+    }
+    // コード → どの教室のどの立場か。コードを知っている人だけが1件読める（一覧は出せない）
+    match /joinCodes/{code} {
+      allow get: if signedIn();
+      allow list: if false;
+      allow create: if isOwner()
+                    || (isClassAdmin(request.resource.data.classroomId) && request.resource.data.role in ['student', 'teacher']);
+      allow delete: if isOwner()
+                    || (isClassAdmin(resource.data.classroomId) && resource.data.role in ['student', 'teacher']);
+      allow update: if false;
     }
 
     match /users/{uid} {
-      allow read: if isSelf(uid) || isStaff();
-      // 自分で作るときは必ず生徒。管理者は講師アカウントを作れる
-      // 生徒は教室コード（secrets/classCode）が合っているときだけ登録できる
-      allow create: if (isSelf(uid) && request.resource.data.role == 'student'
-                        && request.resource.data.classCode is string
-                        && exists(/databases/$(database)/documents/secrets/classCode)
-                        && request.resource.data.classCode == get(/databases/$(database)/documents/secrets/classCode).data.code)
-                    || (isAdmin() && request.resource.data.role == 'teacher');
-      // 本人は role・強度・スコア・AI提案・使えるモードを変えられない
+      allow read: if isSelf(uid) || isOwner() || isClassStaff(resource.data.get('classroomId', ''));
+      // 登録：コードが示す教室・立場と同じときだけ（管理者は自分では作れない）
+      allow create: if isSelf(uid)
+                    && request.resource.data.joinCode is string
+                    && exists(codePath(request.resource.data.joinCode))
+                    && get(codePath(request.resource.data.joinCode)).data.role == request.resource.data.role
+                    && get(codePath(request.resource.data.joinCode)).data.classroomId == request.resource.data.classroomId
+                    && request.resource.data.role in ['student', 'admin', 'teacher'];
+      // 本人：立場・所属・強度・スコア・AI提案・使えるモードは変えられない
+      // 教室：自分の教室の人だけ。所属は変えられず、立場は講師の停止・再開だけ
       allow update: if (isSelf(uid) && !request.resource.data.diff(resource.data).affectedKeys()
-                          .hasAny(['role', 'intensity', 'score', 'scoreDay', 'aiSuggestion', 'lastRemindedAt', 'allowedModes']))
-                    || isAdmin();
-      allow delete: if isAdmin();
+                          .hasAny(['role', 'classroomId', 'joinCode', 'intensity', 'score', 'scoreDay', 'aiSuggestion', 'lastRemindedAt', 'allowedModes']))
+                    || isOwner()
+                    || (isClassAdmin(resource.data.get('classroomId', ''))
+                        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['classroomId', 'joinCode'])
+                        && (request.resource.data.role == resource.data.role
+                            || (resource.data.role in ['teacher', 'disabled'] && request.resource.data.role in ['teacher', 'disabled'])));
+      allow delete: if isOwner();
 
-      // 生徒が書くもの（問題セットは強度変更の引き直しで管理者も書く）
+      // 生徒が書くもの（問題セットは強度変更の引き直しで教室・管理者も書く）
       match /sets/{id} {
-        allow read: if isSelf(uid) || isStaff();
-        allow write: if isSelf(uid) || isAdmin();
+        allow read: if isSelf(uid) || canView(uid);
+        allow write: if isSelf(uid) || canManage(uid);
       }
       match /questions/{id} {
-        allow read: if isSelf(uid) || isStaff();
+        allow read: if isSelf(uid) || canView(uid);
         allow write: if isSelf(uid);
       }
       match /attempts/{id} {
-        allow read: if isSelf(uid) || isStaff();
+        allow read: if isSelf(uid) || canView(uid);
         allow create: if isSelf(uid);
       }
-      // テスト週間・入試：生徒も管理者も入力できる
+      // テスト週間・入試：生徒も教室も入力できる
       match /events/{id} {
-        allow read: if isSelf(uid) || isStaff();
-        allow write: if isSelf(uid) || isAdmin();
+        allow read: if isSelf(uid) || canView(uid);
+        allow write: if isSelf(uid) || canManage(uid);
       }
-      // 習慣データ・強度の履歴：生徒は見るだけ（集計スクリプトと管理者が書く）
+      // 習慣データ・強度の履歴：生徒は見るだけ（集計スクリプトと教室・管理者が書く）
       match /daily/{id} {
-        allow read: if isSelf(uid) || isStaff();
-        allow write: if isAdmin();
+        allow read: if isSelf(uid) || canView(uid);
+        allow write: if canManage(uid);
       }
       match /intensityLog/{id} {
-        allow read: if isSelf(uid) || isStaff();
-        allow create: if isAdmin();
+        allow read: if isSelf(uid) || canView(uid);
+        allow create: if canManage(uid);
       }
     }
 
-    // リアルタイム実施状況
+    // リアルタイム実施状況（自分の教室の名前で書く）
     match /presence/{uid} {
-      allow read: if isStaff() || isSelf(uid);
-      allow write: if isSelf(uid);
+      allow read: if isSelf(uid) || isOwner() || isClassStaff(resource.data.get('classroomId', ''));
+      allow write: if isSelf(uid) && request.resource.data.get('classroomId', '') == myCid();
     }
 
-    // 管理者向け通知。生徒は「自分の中断」だけ作れる。未実施通知はサーバー（通知スクリプト）が作る
+    // 教室向けのお知らせ。生徒は「自分の中断」だけ作れる。未実施・要注意はサーバーが作る
     match /adminAlerts/{id} {
-      allow read: if isStaff();
-      allow update: if isAdmin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
-      allow delete: if isAdmin();
+      allow read: if isOwner() || isClassStaff(resource.data.get('classroomId', ''));
+      allow update: if (isOwner() || isClassAdmin(resource.data.get('classroomId', '')))
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
+      allow delete: if isOwner();
       allow create: if signedIn() && request.resource.data.uid == request.auth.uid
-                    && request.resource.data.kind == 'aborted' && request.resource.data.read == false;
+                    && request.resource.data.kind == 'aborted' && request.resource.data.read == false
+                    && request.resource.data.get('classroomId', '') == myCid();
     }
   }
 }

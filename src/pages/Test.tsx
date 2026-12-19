@@ -76,8 +76,8 @@ export default function Test() {
       score: 0, durationSec: Math.round((Date.now() - startedAt) / 1000), timeAttack, aborted: true,
       startedAt, finishedAt: Date.now(),
     }).catch(() => {});
-    if (answered > 0) reportAbortToAdmin(user.uid, user.displayName, type).catch(() => {});
-    setPresence(user.uid, { name: user.displayName, status: 'idle' }).catch(() => {});
+    if (answered > 0) reportAbortToAdmin(user.uid, user.displayName, type, user.classroomId ?? '').catch(() => {});
+    setPresence(user.uid, { name: user.displayName, status: 'idle', classroomId: user.classroomId ?? '' }).catch(() => {});
   }, [user, results, qs, startedAt, timeAttack, type, setId]);
 
   useEffect(() => {
@@ -131,7 +131,7 @@ export default function Test() {
       setFinalScore({ score, sec, nextDue: fresh?.nextDue, becameWeak: r.becameWeak, graduated: r.graduated, finalFailed: r.finalFailed, becameSuperWeak: r.becameSuperWeak, leftWeak: r.leftWeak });
     } finally {
       setSaving(false);
-      setPresence(user.uid, { name: user.displayName, status: 'idle' }).catch(() => {});
+      setPresence(user.uid, { name: user.displayName, status: 'idle', classroomId: user.classroomId ?? '' }).catch(() => {});
     }
   }, [user, qs, startedAt, config, type, setId, timeAttack, set]);
 
@@ -145,7 +145,7 @@ export default function Test() {
     setNow(Date.now());
     go('running');
     setPresence(user.uid, {
-      name: user.displayName, status: 'testing', testType: type, label, progress: `1/${qs.length}`, startedAt: Date.now(),
+      name: user.displayName, status: 'testing', testType: type, label, progress: `1/${qs.length}`, startedAt: Date.now(), classroomId: user.classroomId ?? '',
     }).catch(() => {});
   }
 

@@ -1,7 +1,7 @@
 {
-  "name": "写真一問一答（教室の管理）",
-  "short_name": "一問一答 管理",
-  "start_url": "/admin",
+  "name": "写真一問一答（教室）",
+  "short_name": "一問一答 教室",
+  "start_url": "/classroom",
   "scope": "/",
   "display": "standalone",
   "background_color": "#f8fafc",
@@ -25,5 +25,5 @@
       "purpose": "maskable"
     }
   ],
-  "id": "/admin"
+  "id": "/classroom"
 }

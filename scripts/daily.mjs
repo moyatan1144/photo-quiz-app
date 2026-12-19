@@ -91,7 +91,7 @@ export async function runDaily({ today, dry = false, force = false, log = consol
     // 基準を下回った日に管理者へ
     const prev = user.score;
     if (score !== null && score < scoreOpt.threshold && (prev === null || prev === undefined || prev >= scoreOpt.threshold)) {
-      lowAlerts.push({ uid: u.id, name: user.displayName, score });
+      lowAlerts.push({ uid: u.id, name: user.displayName, score, classroomId: user.classroomId || '' });
     }
 
     const events = evSnap.docs.map((d) => d.data());
@@ -152,15 +152,20 @@ export async function runDaily({ today, dry = false, force = false, log = consol
     for (const a of lowAlerts) {
       await db.doc(`adminAlerts/low_${a.uid}_${today}`).set({
         uid: a.uid, name: a.name, day: today, kind: 'low_score', score: a.score, dueCount: 0, createdAt: Date.now(), read: false,
+        classroomId: a.classroomId,
       });
     }
-    const admins = (await db.collection('users').where('role', '==', 'admin').get()).docs;
-    const body = lowAlerts.map((a) => `${a.name}(${a.score}点)`).slice(0, 5).join('、') + (lowAlerts.length > 5 ? ` ほか${lowAlerts.length - 5}人` : '');
+    // 管理者（owner と以前の教室アカウント）には全員分、教室（admin）には自分の教室の分だけ
+    const admins = (await db.collection('users').where('role', 'in', ['admin', 'owner']).get()).docs;
     for (const ad of admins) {
-      const tokens = ad.data().fcmTokens || [];
-      if (!tokens.length) continue;
+      const me = ad.data();
+      const isOwner = me.role === 'owner' || !me.classroomId;
+      const mine = isOwner ? lowAlerts : lowAlerts.filter((a) => a.classroomId === me.classroomId);
+      const tokens = me.fcmTokens || [];
+      if (!tokens.length || !mine.length) continue;
+      const body = mine.map((a) => `${a.name}(${a.score}点)`).slice(0, 5).join('、') + (mine.length > 5 ? ` ほか${mine.length - 5}人` : '');
       const r = await messaging.sendEachForMulticast({
-        tokens, data: { title: `要注意 ${lowAlerts.length}人`, body: `実施スコアが基準を下回りました：${body}`, url: '/admin', tag: 'low' },
+        tokens, data: { title: `要注意 ${mine.length}人`, body: `実施スコアが基準を下回りました：${body}`, url: isOwner ? '/owner' : '/classroom', tag: 'low' },
         webpush: { headers: { Urgency: 'high' } },
       });
       const dead = r.responses.map((x, i) => (!x.success && /not-registered|invalid-argument/.test(x.error?.code ?? '') ? tokens[i] : null)).filter(Boolean);

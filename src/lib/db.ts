@@ -7,7 +7,7 @@ import { AppConfig, DEFAULT_CONFIG } from './config';
 import { todayJST } from './date';
 import { applyAnswer } from './srs';
 import { initialFor, isActive, scheduleAfter } from '../shared/modes.js';
-import type { SetMode, Attempt, Presence, Question, QuizSet, UserDoc, AdminAlert, TestType, StudyEvent, DailyRecord, IntensityLog } from './types';
+import type { Role, Classroom, ClassroomCodes, SetMode, Attempt, Presence, Question, QuizSet, UserDoc, AdminAlert, TestType, StudyEvent, DailyRecord, IntensityLog } from './types';
 import { levelOf, rescheduleSet } from '../shared/levels.js';
 import { backToDigital } from '../shared/memory.js';
 
@@ -35,27 +35,92 @@ export async function ensureUser(uid: string): Promise<UserDoc | null> {
 /** 教室コードは大文字・空白なしで扱う */
 export const normalizeClassCode = (s: string) => s.normalize('NFKC').replace(/\s/g, '').toUpperCase();
 
+/** コードを見間違えにくい文字だけで作る（0/O・1/I は使わない） */
+const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+export function randomCode(n = 6) {
+  const a = new Uint32Array(n);
+  crypto.getRandomValues(a);
+  return Array.from(a, (x) => CODE_CHARS[x % CODE_CHARS.length]).join('');
+}
+
+/** コードから教室と立場を調べる（無ければ null） */
+export async function lookupCode(code: string): Promise<{ classroomId: string; role: Role } | null> {
+  const c = normalizeClassCode(code);
+  if (!c) return null;
+  const snap = await getDoc(doc(db, 'joinCodes', c));
+  return snap.exists() ? (snap.data() as { classroomId: string; role: Role }) : null;
+}
+
 /**
- * 教室コードを入れて生徒として登録する。
- * コードが正しいかはセキュリティルールが secrets/classCode と照らして判断する（生徒はコードを読めない）
+ * コードを入れて登録する（生徒用・教室用・講師用）。
+ * allowed：その入口で登録できる立場。コードが正しいかは最後にセキュリティルールでも確かめる
  */
-export async function joinClass(uid: string, email: string, displayName: string, code: string): Promise<UserDoc> {
-  const u: UserDoc & { classCode: string } = {
-    uid, email, displayName: displayName.trim() || email.split('@')[0], role: 'student',
-    notifyHours: DEFAULT_CONFIG.defaultNotifyHours, fcmTokens: [], installed: false,
-    createdAt: Date.now(), lastActiveAt: Date.now(), classCode: normalizeClassCode(code),
+export async function joinWithCode(
+  uid: string, email: string, displayName: string, code: string, allowed: string[],
+): Promise<UserDoc> {
+  const c = normalizeClassCode(code);
+  const found = await lookupCode(c);
+  if (!found || !allowed.includes(found.role)) throw new Error('code');
+  const u: UserDoc = {
+    uid, email, displayName: displayName.trim() || email.split('@')[0], role: found.role,
+    classroomId: found.classroomId, joinCode: c,
+    notifyHours: found.role === 'student' ? DEFAULT_CONFIG.defaultNotifyHours : [], fcmTokens: [], installed: false,
+    createdAt: Date.now(), lastActiveAt: Date.now(),
   };
   await setDoc(doc(db, 'users', uid), u);
   return u;
 }
 
-/** 教室コード（管理者だけが読み書きできる） */
-export async function getClassCode(): Promise<string> {
-  const snap = await getDoc(doc(db, 'secrets', 'classCode'));
-  return snap.exists() ? (snap.data().code as string) : '';
+// ---- 教室 ----
+export async function getClassroom(cid: string): Promise<Classroom | null> {
+  const snap = await getDoc(doc(db, 'classrooms', cid));
+  return snap.exists() ? { ...(snap.data() as Classroom), id: snap.id } : null;
 }
-export const setClassCode = (code: string) =>
-  setDoc(doc(db, 'secrets', 'classCode'), { code: normalizeClassCode(code), updatedAt: Date.now() });
+export async function listClassrooms(): Promise<Classroom[]> {
+  const snap = await getDocs(query(collection(db, 'classrooms'), orderBy('createdAt')));
+  return snap.docs.map((d) => ({ ...(d.data() as Classroom), id: d.id }));
+}
+export const renameClassroom = (cid: string, name: string) => updateDoc(doc(db, 'classrooms', cid), { name });
+
+/** 管理者：教室を作る（教室用・講師用・生徒用のコードも作る） */
+export async function createClassroom(name: string): Promise<string> {
+  const ref = doc(collection(db, 'classrooms'));
+  for (let tries = 0; tries < 3; tries++) {
+    const codes: ClassroomCodes = { admin: randomCode(), teacher: randomCode(), student: randomCode(), updatedAt: Date.now() };
+    const batch = writeBatch(db);
+    batch.set(ref, { name: name.trim() || '教室', createdAt: Date.now() });
+    batch.set(doc(db, 'classroomCodes', ref.id), codes);
+    for (const role of ['admin', 'teacher', 'student'] as const)
+      batch.set(doc(db, 'joinCodes', codes[role]), { classroomId: ref.id, role, createdAt: Date.now() });
+    try {
+      await batch.commit();
+      return ref.id;
+    } catch (e) {
+      if (tries === 2) throw e; // まれにコードがほかと重なったら作り直す
+    }
+  }
+  return ref.id;
+}
+
+export async function getClassroomCodes(cid: string): Promise<ClassroomCodes | null> {
+  const snap = await getDoc(doc(db, 'classroomCodes', cid));
+  return snap.exists() ? (snap.data() as ClassroomCodes) : null;
+}
+
+/** コードを作り直す（前のコードでは登録できなくなる。登録済みの人はそのまま） */
+export async function regenerateCode(cid: string, role: 'admin' | 'teacher' | 'student'): Promise<string> {
+  const cur = await getClassroomCodes(cid);
+  const next = randomCode();
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'joinCodes', next), { classroomId: cid, role, createdAt: Date.now() });
+  batch.update(doc(db, 'classroomCodes', cid), { [role]: next, updatedAt: Date.now() });
+  if (cur?.[role]) batch.delete(doc(db, 'joinCodes', cur[role]));
+  await batch.commit();
+  return next;
+}
+
+/** 管理者：所属のない人（以前からの生徒・講師）を教室に入れる */
+export const assignClassroom = (uid: string, cid: string) => updateDoc(doc(db, 'users', uid), { classroomId: cid });
 
 export const updateUser = (uid: string, data: Partial<UserDoc>) => updateDoc(doc(db, 'users', uid), data as any);
 export const addFcmToken = (uid: string, token: string) =>
@@ -193,22 +258,27 @@ export const isActiveSet = (s: QuizSet) => isActive(s, todayJST());
 
 // ---- リアルタイム実施状況 ----
 export async function setPresence(uid: string, p: Omit<Presence, 'uid' | 'heartbeat'>) {
-  await setDoc(doc(db, 'presence', uid), { ...p, uid, heartbeat: Date.now() });
+  await setDoc(doc(db, 'presence', uid), { ...p, classroomId: p.classroomId ?? '', uid, heartbeat: Date.now() });
 }
 export async function heartbeat(uid: string, progress: string) {
   await updateDoc(doc(db, 'presence', uid), { heartbeat: Date.now(), progress });
 }
 
-// ---- 管理者 ----
-export function watchStudents(cb: (u: UserDoc[]) => void) {
-  return onSnapshot(query(collection(db, 'users'), where('role', '==', 'student')), (s) =>
-    cb(s.docs.map((d) => ({ ...(d.data() as UserDoc), uid: d.id }))));
+// ---- 教室・管理者（cid の教室の分だけ。ルールで教室の外は読めない） ----
+const toUsers = (s: { docs: { id: string; data: () => unknown }[] }) => s.docs.map((d) => ({ ...(d.data() as UserDoc), uid: d.id }));
+export function watchStudents(cid: string, cb: (u: UserDoc[]) => void) {
+  return onSnapshot(query(collection(db, 'users'), where('classroomId', '==', cid)), (s) =>
+    cb(toUsers(s).filter((u) => u.role === 'student')));
 }
-export function watchPresence(cb: (p: Presence[]) => void) {
-  return onSnapshot(collection(db, 'presence'), (s) => cb(s.docs.map((d) => d.data() as Presence)));
+/** 管理者：全員（所属なしの人を探す・教室ごとの人数） */
+export function watchAllUsers(cb: (u: UserDoc[]) => void) {
+  return onSnapshot(collection(db, 'users'), (s) => cb(toUsers(s)));
 }
-export function watchAlerts(cb: (a: AdminAlert[]) => void) {
-  return onSnapshot(query(collection(db, 'adminAlerts'), orderBy('createdAt', 'desc'), limit(200)), (s) =>
+export function watchPresence(cid: string, cb: (p: Presence[]) => void) {
+  return onSnapshot(query(collection(db, 'presence'), where('classroomId', '==', cid)), (s) => cb(s.docs.map((d) => d.data() as Presence)));
+}
+export function watchAlerts(cid: string, cb: (a: AdminAlert[]) => void) {
+  return onSnapshot(query(collection(db, 'adminAlerts'), where('classroomId', '==', cid), orderBy('createdAt', 'desc'), limit(200)), (s) =>
     cb(s.docs.map((d) => ({ ...(d.data() as AdminAlert), id: d.id }))));
 }
 export const markRemindedAt = (uid: string) => updateDoc(doc(db, 'users', uid), { lastRemindedAt: Date.now() });
@@ -219,10 +289,10 @@ export async function listAttempts(uid: string, n = 30): Promise<Attempt[]> {
   return snap.docs.map((d) => ({ ...(d.data() as Attempt), id: d.id }));
 }
 
-export async function reportAbortToAdmin(uid: string, name: string, type: TestType) {
-  // 途中離脱も管理者に見えるよう残す（生徒は作成のみ可能、ルールで制限）
+export async function reportAbortToAdmin(uid: string, name: string, type: TestType, classroomId = '') {
+  // 途中離脱も教室に見えるよう残す（生徒は作成のみ可能、ルールで制限）
   await addDoc(collection(db, 'adminAlerts'), {
-    uid, name, day: todayJST(), kind: 'aborted', dueCount: 0, createdAt: Date.now(), read: false, testType: type,
+    uid, name, day: todayJST(), kind: 'aborted', dueCount: 0, createdAt: Date.now(), read: false, testType: type, classroomId,
   });
 }
 
@@ -279,19 +349,10 @@ export async function rescheduleAll(uid: string, intervals: number[]) {
   await refreshSummary(uid, false);
 }
 
-// ---- 講師アカウント ----
-export function watchStaff(cb: (u: UserDoc[]) => void) {
-  return onSnapshot(query(collection(db, 'users'), where('role', 'in', ['teacher', 'disabled'])), (s) =>
-    cb(s.docs.map((d) => ({ ...(d.data() as UserDoc), uid: d.id }))));
+// ---- 教室の先生（教室・講師） ----
+export function watchStaff(cid: string, cb: (u: UserDoc[]) => void) {
+  return onSnapshot(query(collection(db, 'users'), where('classroomId', '==', cid)), (s) =>
+    cb(toUsers(s).filter((u) => u.role !== 'student')));
 }
-
-/** 講師のユーザー情報を作る（認証アカウントは createAccountAsAdmin で作成済み） */
-export async function createTeacherDoc(uid: string, email: string, displayName: string) {
-  const u: UserDoc = {
-    uid, email, displayName, role: 'teacher', notifyHours: [], fcmTokens: [], installed: false,
-    createdAt: Date.now(), lastActiveAt: 0,
-  };
-  await setDoc(doc(db, 'users', uid), u);
-}
-
+/** 講師の停止・再開 */
 export const setRole = (uid: string, role: 'teacher' | 'disabled') => updateDoc(doc(db, 'users', uid), { role });

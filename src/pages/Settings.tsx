@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { ROLE_LABEL, roleOf } from '../lib/roles';
 import { useAuth } from '../auth';
 import { updateUser } from '../lib/db';
 import { enablePush, pushState, PushState } from '../lib/push';
@@ -9,7 +10,7 @@ import { openInstallGuide } from '../components/InstallGuide';
 const HOURS = Array.from({ length: 18 }, (_, i) => i + 5); // 5〜22時
 
 export default function Settings() {
-  const { user, logout, reload } = useAuth();
+  const { user, logout, reload, classroomName } = useAuth();
   const [push, setPush] = useState<PushState>('default');
   const [hours, setHours] = useState<number[]>(user?.notifyHours ?? []);
   const [name, setName] = useState(user?.displayName ?? '');
@@ -56,7 +57,7 @@ export default function Settings() {
       <section className="card stack">
         <h2>プロフィール</h2>
         <label>表示名<input value={name} onChange={(e) => setName(e.target.value)} /></label>
-        <p className="small muted">{user.email}（{{ admin: '管理者', teacher: '講師（閲覧のみ）', student: '生徒', disabled: '停止中' }[user.role]}）</p>
+        <p className="small muted">{user.email}（{ROLE_LABEL[roleOf(user) ?? user.role]}{classroomName && `・${classroomName}`}）</p>
       </section>
 
       <button className="btn primary" onClick={save}>保存</button>

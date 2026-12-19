@@ -3,7 +3,8 @@ import {
   GoogleAuthProvider, createUserWithEmailAndPassword, signInWithEmailAndPassword,
   signInWithPopup, signInWithRedirect, sendPasswordResetEmail, updateProfile,
 } from 'firebase/auth';
-import { auth } from '../firebase';
+import { auth, ENTRY, type Entry } from '../firebase';
+import { ENTRY_LABEL } from '../lib/roles';
 import { isStandalone } from '../lib/pwa';
 
 const MESSAGES: Record<string, string> = {
@@ -17,8 +18,14 @@ const MESSAGES: Record<string, string> = {
   'auth/too-many-requests': '何度も失敗したので少し時間をおいてからお試しください',
 };
 
-/** staff=true は教室（管理者・講師）用の入口：登録・Googleログインは出さない */
-export default function Login({ staff = false }: { staff?: boolean }) {
+const HEAD: Record<Entry, React.ReactNode> = {
+  student: <p className="muted">撮るだけで問題に。忘れる前に復習。</p>,
+  classroom: <p className="notice">🏫 <b>教室用のページ</b>（教室・講師）</p>,
+  owner: <p className="notice owner">🔑 <b>管理者用のページ</b>（教室の管理）</p>,
+};
+
+/** 入口（生徒用・教室用・管理者用）ごとのログイン。どこもメールと Google が使える */
+export default function Login() {
   const [mode, setMode] = useState<'login' | 'signup'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -62,22 +69,14 @@ export default function Login({ staff = false }: { staff?: boolean }) {
     <div className="page login">
       <img src="/icon.svg" width={72} height={72} alt="" />
       <h1>写真一問一答</h1>
-      {staff ? (
-        <p className="notice">🏫 <b>教室の管理ページ</b>（管理者・講師用）</p>
-      ) : (
-        <p className="muted">撮るだけで問題に。忘れる前に復習。</p>
-      )}
+      {HEAD[ENTRY]}
 
-      {!staff && (
-        <>
-          <button className="btn google" onClick={google} disabled={busy}>Googleでログイン</button>
-          <div className="divider">または</div>
-        </>
-      )}
+      <button className="btn google" onClick={google} disabled={busy}>Googleでログイン</button>
+      <div className="divider">または</div>
 
       <form onSubmit={submit} className="stack">
         {mode === 'signup' && (
-          <input placeholder="名前（先生に表示されます）" value={name} onChange={(e) => setName(e.target.value)} required />
+          <input placeholder={ENTRY === 'student' ? '名前（先生に表示されます）' : '名前'} value={name} onChange={(e) => setName(e.target.value)} required />
         )}
         <input type="email" placeholder="メールアドレス" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" />
         <input type="password" placeholder="パスワード（6文字以上）" value={password} onChange={(e) => setPassword(e.target.value)} required
@@ -86,17 +85,19 @@ export default function Login({ staff = false }: { staff?: boolean }) {
         <button className="btn primary" disabled={busy}>{mode === 'signup' ? '登録する' : 'ログイン'}</button>
       </form>
 
-      {!staff && (
-        <button className="link" onClick={() => setMode(mode === 'login' ? 'signup' : 'login')}>
-          {mode === 'login' ? 'はじめての人はこちら（メールで登録）' : 'すでに登録済みの人はこちら'}
-        </button>
-      )}
+      <button className="link" onClick={() => setMode(mode === 'login' ? 'signup' : 'login')}>
+        {mode === 'login' ? 'はじめての人はこちら（メールで登録）' : 'すでに登録済みの人はこちら'}
+      </button>
       {mode === 'login' && email && (
         <button className="link small" onClick={() => run(async () => { await sendPasswordResetEmail(auth, email); setErr('再設定メールを送りました'); })}>
           パスワードを忘れた
         </button>
       )}
-      {staff ? <a className="link small" href="/">生徒の方はこちら</a> : <a className="link small muted" href="/admin">教室の先生はこちら</a>}
+      <div className="row center small entry-links">
+        {(['student', 'classroom', 'owner'] as Entry[]).filter((e) => e !== ENTRY).map((e) => (
+          <a key={e} className="link small muted" href={ENTRY_LABEL[e].path}>{ENTRY_LABEL[e].title}へ</a>
+        ))}
+      </div>
     </div>
   );
 }

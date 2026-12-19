@@ -1,12 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { markAlertRead, watchAlerts, watchPresence, watchStudents } from '../lib/db';
+import { getClassroom, markAlertRead, watchAlerts, watchPresence, watchStudents } from '../lib/db';
 import { todayJST } from '../lib/date';
 import { DEFAULT_REMIND, remindAvailable, sendRemind } from '../lib/remind';
 import type { AdminAlert, Presence, UserDoc } from '../lib/types';
 import { useAuth } from '../auth';
-import ClassCodeCard from '../components/ClassCodeCard';
-import TeacherManager from '../components/TeacherManager';
+import ClassroomMembers from '../components/ClassroomMembers';
 import { DEFAULT_SCORE } from '../shared/score.js';
 
 export function ScoreBadge({ score, threshold }: { score?: number | null; threshold: number }) {
@@ -23,7 +22,8 @@ function daysBetween(a: string, b: string) {
 const hhmm = (t: number) => new Date(t).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' });
 const sameDay = (t?: number) => !!t && todayJST(t) === todayJST();
 
-export default function Admin() {
+/** 1つの教室の画面。教室・講師は自分の教室、管理者はどの教室も開ける（base は詳細ページへのリンクの頭） */
+export default function Admin({ cid, base }: { cid: string; base: string }) {
   const [tab, setTab] = useState<Tab>('undone');
   const [students, setStudents] = useState<UserDoc[]>([]);
   const [presence, setPresence] = useState<Presence[]>([]);
@@ -33,17 +33,19 @@ export default function Admin() {
   const [sending, setSending] = useState<string | null>(null);
   const [info, setInfo] = useState('');
   const today = todayJST();
-  const { config, readOnly, isAdmin } = useAuth();
+  const { config, readOnly, isAdmin, isOwner } = useAuth();
+  const [name, setName] = useState('');
+  useEffect(() => { getClassroom(cid).then((c) => setName(c?.name ?? '')).catch(() => {}); }, [cid]);
   const canSend = remindAvailable && !readOnly;
   const threshold: number = (config as any).score?.threshold ?? DEFAULT_SCORE.threshold;
 
   useEffect(() => {
-    const u1 = watchStudents(setStudents);
-    const u2 = watchPresence(setPresence);
-    const u3 = watchAlerts(setAlerts);
+    const u1 = watchStudents(cid, setStudents);
+    const u2 = watchPresence(cid, setPresence);
+    const u3 = watchAlerts(cid, setAlerts);
     const t = setInterval(() => setNow(Date.now()), 15000);
     return () => { u1(); u2(); u3(); clearInterval(t); };
-  }, []);
+  }, [cid]);
 
   const live = presence.filter((p) => p.status === 'testing' && now - p.heartbeat < LIVE_MS);
   const liveIds = new Set(live.map((p) => p.uid));
@@ -79,7 +81,8 @@ export default function Admin() {
 
   return (
     <div className="stack">
-      <h1>教室{readOnly && <span className="tag gray">講師・閲覧のみ</span>}</h1>
+      {isOwner && <Link to="/owner" className="link small">← 教室一覧へ</Link>}
+      <h1>{name || '教室'}{readOnly && <span className="tag gray">講師・見るだけ</span>}</h1>
       <p className="small muted">実施中 {live.length}人・要注意はスコア{threshold}点未満</p>
       <div className="grid3">
         <div className="card stat"><b className={undone.length ? 'ng' : 'ok'}>{undone.length}</b><span>未実施</span></div>
@@ -111,7 +114,7 @@ export default function Admin() {
           <ul className="list">
             {undone.map(({ s, late }) => (
               <li key={s.uid} className="row between">
-                <Link to={`/admin/student/${s.uid}`} className="grow">
+                <Link to={`${base}/student/${s.uid}`} className="grow">
                   <span>
                     {liveIds.has(s.uid) && <span className="dot live" title="実施中" />}
                     <ScoreBadge score={s.score} threshold={threshold} /> <b>{s.displayName}</b><br />
@@ -137,7 +140,7 @@ export default function Admin() {
           <ul className="list">
             {low.map((s) => (
               <li key={s.uid} className="row between">
-                <Link to={`/admin/student/${s.uid}`} className="grow">
+                <Link to={`${base}/student/${s.uid}`} className="grow">
                   <ScoreBadge score={s.score} threshold={threshold} /> <b>{s.displayName}</b>
                   <span className="small muted">　暗記Lv{s.intensity?.level ?? 3}</span>
                 </Link>
@@ -153,7 +156,7 @@ export default function Admin() {
         </>
       )}
 
-      {tab === 'staff' && isAdmin && <><ClassCodeCard /><TeacherManager /></>}
+      {tab === 'staff' && isAdmin && <ClassroomMembers cid={cid} />}
 
       {tab === 'live' && (
         <ul className="list">
@@ -174,7 +177,7 @@ export default function Admin() {
             const due = s.summary?.nextDue && s.summary.nextDue <= today;
             return (
               <li key={s.uid}>
-                <Link to={`/admin/student/${s.uid}`} className="row between">
+                <Link to={`${base}/student/${s.uid}`} className="row between">
                   <span>
                     {liveIds.has(s.uid) && <span className="dot live" />}
                     <ScoreBadge score={s.score} threshold={threshold} /> {s.displayName}
@@ -201,7 +204,7 @@ export default function Admin() {
             {alerts.map((a) => (
               <li key={a.id} className={a.read ? 'muted' : 'unread'} onClick={() => !a.read && !readOnly && markAlertRead(a.id)}>
                 <div className="row between">
-                  <Link to={`/admin/student/${a.uid}`}><b>{a.name}</b></Link>
+                  <Link to={`${base}/student/${a.uid}`}><b>{a.name}</b></Link>
                   <span className="small muted">{a.day.slice(5).replace('-', '/')} {hhmm(a.createdAt)}</span>
                 </div>
                 <span className="small">{a.kind === 'low_score' ? `実施スコアが${a.score}点に下がりました` : 'テストを途中で中断（画面移動）'}</span>

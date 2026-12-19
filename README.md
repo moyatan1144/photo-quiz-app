@@ -63,13 +63,21 @@ firebase deploy         # Hosting と Firestore ルール
 `.github/workflows/notify.yml` が毎時動き、日本時間で判定して通知します。
 Actions タブから手動実行（時刻指定・送信なしのドライラン）もできます。
 
-### 6. 教室アカウント（管理者）を作る
-教室で共有するアカウントを **メールアドレス登録** で1つ作り（例：`classroom@…`）、一度ログインしたあと：
+### 6. 管理者・教室・生徒の登録
+URL は3つに分かれていて、ログインもそれぞれ別です（メールアドレス／Google どちらでも可）。
+
+| 立場 | URL | 登録のしかた |
+|---|---|---|
+| 管理者（教室を管理する大元） | `/owner` | 下のコマンドで指定 |
+| 教室（講師＝見るだけ を含む） | `/classroom` | 管理者が発行した **教室用コード**／**講師用コード** を入力 |
+| 生徒 | `/` | 教室の **生徒用コード** を入力 |
+
+管理者にするアカウントで一度 `/owner` にログインしたあと：
 ```bash
-FIREBASE_SERVICE_ACCOUNT="$(cat service-account.json)" node scripts/set-admin.mjs classroom@example.com
+FIREBASE_SERVICE_ACCOUNT="$(cat service-account.json)" node scripts/set-admin.mjs owner@example.com
 ```
-（Firestore コンソールで `users/{uid}.role` を `admin` に書き換えても可）
-このアカウントには何台の端末からでも同時にログインできます。
+（以前からの「教室アカウント」（`role: admin` で教室の指定なし）は、そのまま管理者として扱われます）
+管理者は `/owner` で教室を作り、表示される3つのコードを教室・講師・生徒に渡します。
 
 ### 7. 管理者の「通知」ボタン（Cloudflare Workers・無料）
 1. https://dash.cloudflare.com でアカウント作成（無料、カード不要）

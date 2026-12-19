@@ -175,3 +175,9 @@ table.habit th, table.habit td { padding: 0.35rem 0.2rem; border-bottom: 1px sol
 .role-teacher { background: #ede9fe; color: #5b21b6; }
 
 .tag.miss { background: #fee2e2; color: #991b1b; margin-left: auto; }
+.notice.owner { background: #fef3c7; border-color: #fcd34d; }
+.entry-links { gap: 1rem; justify-content: center; flex-wrap: wrap; }
+.role-owner { background: #fef3c7; color: #92400e; }
+.code-row { border-top: 1px solid #e2e8f0; padding-top: 0.6rem; }
+.code-row:first-of-type { border-top: 0; padding-top: 0; }
+.code-big { font-size: 1.8rem; font-weight: 800; letter-spacing: 0.15em; text-align: center; margin: 0.2rem 0; }

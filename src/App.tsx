@@ -1,7 +1,8 @@
 import { lazy, Suspense } from 'react';
-import { Navigate, Route, Routes, NavLink, useLocation } from 'react-router-dom';
+import { Navigate, Route, Routes, NavLink, useLocation, useParams } from 'react-router-dom';
 import { AuthProvider, useAuth } from './auth';
-import { firebaseConfigured, STAFF_ENTRY } from './firebase';
+import { ENTRY, firebaseConfigured } from './firebase';
+import { ENTRY_LABEL, ENTRY_ROLES, ROLE_LABEL, entryOfRole } from './lib/roles';
 import Login from './pages/Login';
 import Home from './pages/Home';
 const Capture = lazy(() => import('./pages/Capture'));
@@ -13,13 +14,33 @@ const Settings = lazy(() => import('./pages/Settings'));
 const Admin = lazy(() => import('./pages/Admin'));
 const CalendarPage = lazy(() => import('./pages/CalendarPage'));
 const AdminStudent = lazy(() => import('./pages/AdminStudent'));
+const OwnerHome = lazy(() => import('./pages/OwnerHome'));
 import InstallGuide from './components/InstallGuide';
 import JoinClass from './pages/JoinClass';
 
-const ROLE_LABEL: Record<string, string> = { student: '生徒', admin: '管理者（教室）', teacher: '講師・閲覧のみ', disabled: '停止中' };
+/** 管理者が1つの教室を開いたとき */
+function OwnerClassroom() {
+  const { cid = '' } = useParams();
+  return <Admin cid={cid} base={`/owner/c/${cid}`} />;
+}
+function OwnerStudent() {
+  const { cid = '' } = useParams();
+  return <AdminStudent base={`/owner/c/${cid}`} />;
+}
+
+function Message({ title, children }: { title: string; children: React.ReactNode }) {
+  const { logout } = useAuth();
+  return (
+    <div className="page stack">
+      <h1>{title}</h1>
+      {children}
+      <button className="btn" onClick={logout}>ログアウトして別のアカウントで入る</button>
+    </div>
+  );
+}
 
 function Shell() {
-  const { user, fbUser, loading, logout, needsJoin } = useAuth();
+  const { user, fbUser, loading, needsJoin, role, classroomName } = useAuth();
   const loc = useLocation();
   if (!firebaseConfigured)
     return (
@@ -29,55 +50,90 @@ function Shell() {
       </div>
     );
   if (loading) return <div className="center muted">読み込み中…</div>;
-  // /admin から始まるURLは教室（管理者・講師）用の入口。ログインも生徒用とは別
-  const staffEntry = STAFF_ENTRY;
-  if (!fbUser) return <Login staff={staffEntry} />;
-  if (!user && needsJoin)
-    return staffEntry ? (
-      <div className="page stack">
-        <h1>教室の管理ページ</h1>
-        <p>このアカウントは管理者・講師として登録されていません。生徒の方は <a href="/">生徒用のページ</a> から教室コードを入れて参加してください。</p>
-        <button className="btn" onClick={logout}>ログアウト</button>
-      </div>
-    ) : <JoinClass />;
-  if (!user) return <div className="center muted">ユーザー情報を準備中…</div>;
+  // 入口（/ 生徒、/classroom 教室・講師、/owner 管理者）ごとにログインも別
+  if (!fbUser) return <Login />;
+  if (!user && needsJoin) return <JoinClass />;
+  if (!user || !role) return <div className="center muted">ユーザー情報を準備中…</div>;
+
+  if (role === 'disabled')
+    return <Message title="このアカウントは停止中です"><p>教室の管理者に連絡してください。</p></Message>;
+  // 入口とアカウントが合わないとき
+  if (!ENTRY_ROLES[ENTRY].includes(role)) {
+    const right = entryOfRole(role);
+    return (
+      <Message title={ENTRY_LABEL[ENTRY].title}>
+        <p>「{user.displayName}」は<b>{ROLE_LABEL[role]}</b>のアカウントです。
+          {right && <> <a href={ENTRY_LABEL[right].path}>{ENTRY_LABEL[right].title}</a> を使ってください。</>}</p>
+        <p className="small muted">このページでは別のアカウントでログインし直せます。</p>
+      </Message>
+    );
+  }
+  if (ENTRY === 'classroom' && !user.classroomId)
+    return <Message title="教室用のページ"><p>このアカウントはまだどの教室にも入っていません。管理者に連絡してください。</p></Message>;
 
   const inTest = loc.pathname.startsWith('/test/');
-  if (user.role === 'disabled')
+  const bar = !inTest && (
+    <div className={`rolebar role-${role}`}>
+      <span>{ROLE_LABEL[role] ?? role}{classroomName && `・${classroomName}`}</span>
+      <span className="muted">{user.displayName}</span>
+    </div>
+  );
+
+  if (ENTRY === 'owner')
     return (
-      <div className="page stack">
-        <h1>このアカウントは停止中です</h1>
-        <p>教室の管理者に連絡してください。</p>
-        <button className="btn" onClick={logout}>ログアウト</button>
-      </div>
+      <>
+        <InstallGuide />
+        {bar}
+        <main className="page">
+          <Suspense fallback={<div className="center muted">読み込み中…</div>}>
+            <Routes>
+              <Route path="/owner" element={<OwnerHome />} />
+              <Route path="/owner/c/:cid" element={<OwnerClassroom />} />
+              <Route path="/owner/c/:cid/student/:uid" element={<OwnerStudent />} />
+              <Route path="/owner/settings" element={<Settings />} />
+              <Route path="*" element={<Navigate to="/owner" />} />
+            </Routes>
+          </Suspense>
+        </main>
+        <nav className="tabbar">
+          <NavLink to="/owner">教室一覧</NavLink>
+          <NavLink to="/owner/settings">設定</NavLink>
+        </nav>
+      </>
     );
-  // 管理者と講師（閲覧のみ）は管理画面
-  const isAdmin = user.role === 'admin' || user.role === 'teacher';
-  // 入口とアカウントの種類が合わないとき
-  if (staffEntry !== isAdmin)
+
+  if (ENTRY === 'classroom') {
+    const cid = user.classroomId!;
     return (
-      <div className="page stack">
-        <h1>{staffEntry ? '教室の管理ページ' : '写真一問一答'}</h1>
-        <p>{staffEntry
-          ? <>「{user.displayName}」は生徒のアカウントです。生徒の方は <a href="/">生徒用のページ</a> を使ってください。</>
-          : <>「{user.displayName}」は先生（管理者・講師）のアカウントです。<a href="/admin">管理用のページ</a> を使ってください。</>}</p>
-        <p className="small muted">このページでは別のアカウントでログインし直せます。</p>
-        <button className="btn" onClick={logout}>ログアウトして別のアカウントで入る</button>
-      </div>
+      <>
+        <InstallGuide />
+        {bar}
+        <main className="page">
+          <Suspense fallback={<div className="center muted">読み込み中…</div>}>
+            <Routes>
+              <Route path="/classroom" element={<Admin cid={cid} base="/classroom" />} />
+              <Route path="/classroom/student/:uid" element={<AdminStudent base="/classroom" />} />
+              <Route path="/classroom/settings" element={<Settings />} />
+              <Route path="*" element={<Navigate to="/classroom" />} />
+            </Routes>
+          </Suspense>
+        </main>
+        <nav className="tabbar">
+          <NavLink to="/classroom" end>教室</NavLink>
+          <NavLink to="/classroom/settings">設定</NavLink>
+        </nav>
+      </>
     );
+  }
+
   return (
     <>
       {!inTest && <InstallGuide />}
-      {!inTest && (
-        <div className={`rolebar role-${user.role}`}>
-          <span>{ROLE_LABEL[user.role] ?? user.role}</span>
-          <span className="muted">{user.displayName}</span>
-        </div>
-      )}
+      {bar}
       <main className={inTest ? 'test-root' : 'page'}>
         <Suspense fallback={<div className="center muted">読み込み中…</div>}>
         <Routes>
-          <Route path="/" element={isAdmin ? <Navigate to="/admin" /> : <Home />} />
+          <Route path="/" element={<Home />} />
           <Route path="/capture" element={<Capture />} />
           <Route path="/sets" element={<Sets />} />
           <Route path="/weak" element={<Weak />} />
@@ -86,26 +142,17 @@ function Shell() {
           <Route path="/test/:type/:setId" element={<Test />} />
           <Route path="/calendar" element={<CalendarPage />} />
           <Route path="/settings" element={<Settings />} />
-          <Route path="/admin" element={<Admin />} />
-          <Route path="/admin/student/:uid" element={<AdminStudent />} />
-          <Route path="/admin/settings" element={<Settings />} />
-          <Route path="*" element={<Navigate to={isAdmin ? '/admin' : '/'} />} />
+          <Route path="*" element={<Navigate to="/" />} />
         </Routes>
         </Suspense>
       </main>
       {!inTest && (
         <nav className="tabbar">
-          {isAdmin ? (
-            <NavLink to="/admin" end>管理</NavLink>
-          ) : (
-            <>
-              <NavLink to="/" end>ホーム</NavLink>
-              <NavLink to="/capture">撮影</NavLink>
-              <NavLink to="/sets">問題</NavLink>
-              <NavLink to="/weak">苦手</NavLink>
-            </>
-          )}
-          <NavLink to={isAdmin ? '/admin/settings' : '/settings'}>設定</NavLink>
+          <NavLink to="/" end>ホーム</NavLink>
+          <NavLink to="/capture">撮影</NavLink>
+          <NavLink to="/sets">問題</NavLink>
+          <NavLink to="/weak">苦手</NavLink>
+          <NavLink to="/settings">設定</NavLink>
         </nav>
       )}
     </>

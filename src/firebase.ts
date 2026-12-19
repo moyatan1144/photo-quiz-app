@@ -1,5 +1,5 @@
-import { deleteApp, initializeApp } from 'firebase/app';
-import { connectAuthEmulator, createUserWithEmailAndPassword, getAuth, signOut, updateProfile } from 'firebase/auth';
+import { initializeApp } from 'firebase/app';
+import { connectAuthEmulator, getAuth } from 'firebase/auth';
 import { connectFirestoreEmulator, getFirestore } from 'firebase/firestore';
 
 const env = import.meta.env;
@@ -19,8 +19,14 @@ const config = {
  * 生徒用と別の名前のアプリ枠にするので、ログイン状態も別々に保存される
  * （同じスマホ・同じブラウザで、生徒用と管理用に別のアカウントでログインしておける）
  */
-export const STAFF_ENTRY = typeof location !== 'undefined' && location.pathname.startsWith('/admin');
-export const app = STAFF_ENTRY ? initializeApp(config, 'staff') : initializeApp(config);
+export type Entry = 'student' | 'classroom' | 'owner';
+const path = typeof location !== 'undefined' ? location.pathname : '/';
+/** /owner=管理者用、/classroom（以前の /admin も）=教室・講師用、それ以外=生徒用 */
+export const ENTRY: Entry = path.startsWith('/owner') ? 'owner'
+  : path.startsWith('/classroom') || path.startsWith('/admin') ? 'classroom' : 'student';
+// 入口ごとに別の名前のアプリ枠＝ログインも別々（教室用は以前の管理用のログインを引き継ぐ）
+export const app = ENTRY === 'owner' ? initializeApp(config, 'owner')
+  : ENTRY === 'classroom' ? initializeApp(config, 'staff') : initializeApp(config);
 
 export const auth = getAuth(app);
 export const db = getFirestore(app);
@@ -29,22 +35,4 @@ export const db = getFirestore(app);
 if (env.VITE_EMULATOR === '1') {
   connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
   connectFirestoreEmulator(db, '127.0.0.1', 8080);
-}
-
-/**
- * 管理者が他の人のアカウントを作る（講師用）。
- * 別のアプリ枠で作るので、管理者自身のログインは切れない。作った uid を返す
- */
-export async function createAccountAsAdmin(email: string, password: string, displayName: string): Promise<string> {
-  const sub = initializeApp(config, `create-${Date.now()}`);
-  try {
-    const subAuth = getAuth(sub);
-    if (env.VITE_EMULATOR === '1') connectAuthEmulator(subAuth, 'http://127.0.0.1:9099', { disableWarnings: true });
-    const cred = await createUserWithEmailAndPassword(subAuth, email, password);
-    await updateProfile(cred.user, { displayName });
-    await signOut(subAuth);
-    return cred.user.uid;
-  } finally {
-    await deleteApp(sub);
-  }
 }

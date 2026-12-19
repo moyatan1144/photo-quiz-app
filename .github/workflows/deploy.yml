@@ -43,6 +43,6 @@ jobs:
         run: |
           printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
           export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
-          npx --yes firebase-tools@latest deploy --only hosting,firestore:rules \
+          npx --yes firebase-tools@latest deploy --only hosting,firestore:rules,firestore:indexes \
             --project "${{ steps.check.outputs.project }}" --non-interactive
           rm -f "$RUNNER_TEMP/sa.json"

@@ -16,7 +16,7 @@ async function signJwt(key, kid, payload) {
 }
 
 let google, sa, env, users, sentTo, removed;
-const fs = (o) => ({ fields: { role: { stringValue: o.role }, fcmTokens: { arrayValue: { values: o.tokens.map((t) => ({ stringValue: t })) } } } });
+const fs = (o) => ({ fields: { role: { stringValue: o.role }, ...(o.cid ? { classroomId: { stringValue: o.cid } } : {}), fcmTokens: { arrayValue: { values: o.tokens.map((t) => ({ stringValue: t })) } } } });
 
 function fakeFetch(jwk) {
   return async (url, init = {}) => {
@@ -51,7 +51,8 @@ beforeEach(async () => {
   const pkcs8 = Buffer.from(await crypto.subtle.exportKey('pkcs8', saKey.privateKey)).toString('base64');
   sa = { client_email: 'sa@x.iam.gserviceaccount.com', private_key: `-----BEGIN PRIVATE KEY-----\n${pkcs8}\n-----END PRIVATE KEY-----\n` };
   env = { FIREBASE_PROJECT_ID: P, SERVICE_ACCOUNT: JSON.stringify(sa), ALLOWED_ORIGINS: 'https://app.example' };
-  users = { teacher: { role: 'admin', tokens: [] }, kid: { role: 'student', tokens: ['good', 'dead'] }, other: { role: 'student', tokens: [] } };
+  users = { teacher: { role: 'admin', tokens: [] }, kid: { role: 'student', tokens: ['good', 'dead'] }, other: { role: 'student', tokens: [] },
+    roomA: { role: 'admin', cid: 'A', tokens: [] }, kidA: { role: 'student', cid: 'A', tokens: ['a1'] }, kidB: { role: 'student', cid: 'B', tokens: ['b1'] } };
   sentTo = []; removed = [];
 });
 
@@ -69,6 +70,15 @@ describe('即時通知 Worker', () => {
     expect(sentTo).toEqual(['good', 'dead']);
     expect(removed[0].writes[0].transform.fieldTransforms[0].removeAllFromArray.values).toEqual([{ stringValue: 'dead' }]);
     expect(r.headers.get('Access-Control-Allow-Origin')).toBe('http://localhost:5173');
+  });
+
+  it('教室は自分の教室の生徒にだけ送れる', async () => {
+    const jwk = await crypto.subtle.exportKey('jwk', google.publicKey);
+    const r = await handle(req(await idToken('roomA'), { uids: ['kidA', 'kidB'] }), env, fakeFetch(jwk));
+    expect(r.status).toBe(200);
+    const { results } = await r.json();
+    expect(results).toEqual([{ uid: 'kidA', sent: 1, failed: 0 }, { uid: 'kidB', sent: 0, failed: 0, error: 'other classroom' }]);
+    expect(sentTo).toEqual(['a1']);
   });
 
   it('生徒は送れない', async () => {

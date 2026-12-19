@@ -1,11 +1,16 @@
 /** admin=管理者（教室アカウント）、teacher=講師（閲覧のみ）、disabled=停止中 */
-export type Role = 'student' | 'admin' | 'teacher' | 'disabled';
+/** owner=管理者（全教室） admin=教室 teacher=講師（教室を見るだけ） student=生徒 disabled=停止 */
+export type Role = 'owner' | 'student' | 'admin' | 'teacher' | 'disabled';
 
 export interface UserDoc {
   uid: string;
   displayName: string;
   email: string;
   role: Role;
+  /** 所属する教室（管理者は持たない。以前からの生徒・講師は管理者が教室に入れるまで空） */
+  classroomId?: string;
+  /** 登録に使ったコード */
+  joinCode?: string;
   notifyHours: number[];
   fcmTokens: string[];
   installed: boolean;
@@ -116,6 +121,7 @@ export interface Presence {
   progress?: string;
   startedAt?: number;
   heartbeat: number;
+  classroomId?: string;
 }
 
 export interface AdminAlert {
@@ -128,6 +134,21 @@ export interface AdminAlert {
   dueCount: number;
   createdAt: number;
   read: boolean;
+  classroomId?: string;
+}
+
+export interface Classroom {
+  id: string;
+  name: string;
+  createdAt: number;
+}
+
+/** 教室ごとのコード：admin=教室用 teacher=講師用 student=生徒用 */
+export interface ClassroomCodes {
+  admin: string;
+  teacher: string;
+  student: string;
+  updatedAt?: number;
 }
 
 export interface Intensity {

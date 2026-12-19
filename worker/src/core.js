@@ -79,6 +79,7 @@ async function getUser(projectId, uid, at, fetchFn) {
   const f = (await r.json()).fields || {};
   return {
     role: f.role?.stringValue,
+    classroomId: f.classroomId?.stringValue || '',
     tokens: (f.fcmTokens?.arrayValue?.values || []).map((v) => v.stringValue).filter(Boolean),
   };
 }
@@ -124,7 +125,9 @@ export async function handle(request, env, fetchFn = fetch) {
     const caller = await verifyIdToken(idToken, projectId, fetchFn);
     const at = await getAccessToken(sa, fetchFn);
     const me = await getUser(projectId, caller, at, fetchFn);
-    if (me?.role !== 'admin') throw new HttpError(403, 'admin only');
+    // 送れるのは 管理者（owner、または以前の教室アカウント＝所属なしの admin）と 教室（admin）
+    const isOwner = me?.role === 'owner' || (me?.role === 'admin' && !me.classroomId);
+    if (!isOwner && me?.role !== 'admin') throw new HttpError(403, 'admin only');
 
     const body = await request.json();
     const uids = Array.isArray(body.uids) ? body.uids.filter((x) => typeof x === 'string').slice(0, 200) : [];
@@ -140,6 +143,8 @@ export async function handle(request, env, fetchFn = fetch) {
     for (const uid of uids) {
       const u = await getUser(projectId, uid, at, fetchFn);
       if (!u) { results.push({ uid, sent: 0, failed: 0, error: 'no user' }); continue; }
+      // 教室は自分の教室の生徒にだけ送れる
+      if (!isOwner && u.classroomId !== me.classroomId) { results.push({ uid, sent: 0, failed: 0, error: 'other classroom' }); continue; }
       let sent = 0;
       const dead = [];
       for (const token of u.tokens) {

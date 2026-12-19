@@ -3,69 +3,113 @@
 // 実行：npx firebase emulators:exec --only firestore --project demo-pqa "node scripts/rules-check.mjs"
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { doc, setDoc, updateDoc, getDoc, addDoc, collection } from 'firebase/firestore';
+import { doc, setDoc, updateDoc, getDoc, getDocs, addDoc, collection, query, where } from 'firebase/firestore';
 
 const env = await initializeTestEnvironment({ projectId: 'demo-rules', firestore: { rules: readFileSync('firestore.rules', 'utf8') } });
 await env.withSecurityRulesDisabled(async (c) => {
   const f = c.firestore();
-  await setDoc(doc(f, 'secrets/classCode'), { code: 'AB12CD' });
-  await setDoc(doc(f, 'users/stu'), { role: 'student', displayName: '生徒', score: 50 });
-  await setDoc(doc(f, 'users/other'), { role: 'student', displayName: '別の生徒' });
-  await setDoc(doc(f, 'users/adm'), { role: 'admin', displayName: '教室' });
-  await setDoc(doc(f, 'users/tea'), { role: 'teacher', displayName: '講師' });
-  await setDoc(doc(f, 'users/off'), { role: 'disabled', displayName: '停止した講師' });
-  await setDoc(doc(f, 'adminAlerts/a1'), { uid: 'stu', kind: 'aborted', read: false });
-  await setDoc(doc(f, 'users/stu/sets/s1'), { nextDue: '2026-12-10' });
+  const put = (p, d) => setDoc(doc(f, p), d);
+  await put('users/own', { role: 'owner', displayName: '管理者' });
+  await put('users/legacy', { role: 'admin', displayName: '以前の教室アカウント' });
+  await put('users/roomA', { role: 'admin', classroomId: 'A', displayName: '教室A' });
+  await put('users/teaA', { role: 'teacher', classroomId: 'A', displayName: '講師A' });
+  await put('users/offA', { role: 'disabled', classroomId: 'A', displayName: '停止した講師A' });
+  await put('users/stuA', { role: 'student', classroomId: 'A', displayName: '生徒A', score: 50 });
+  await put('users/stuA/sets/s1', { nextDue: '2026-12-10' });
+  await put('users/roomB', { role: 'admin', classroomId: 'B', displayName: '教室B' });
+  await put('users/stuB', { role: 'student', classroomId: 'B', displayName: '生徒B' });
+  await put('users/stuB/sets/s1', { nextDue: '2026-12-10' });
+  await put('classrooms/A', { name: '教室A' });
+  await put('classrooms/B', { name: '教室B' });
+  await put('classroomCodes/A', { admin: 'ADMAAA', teacher: 'TEAAAA', student: 'STUAAA' });
+  await put('classroomCodes/B', { admin: 'ADMBBB', teacher: 'TEABBB', student: 'STUBBB' });
+  await put('joinCodes/ADMAAA', { classroomId: 'A', role: 'admin' });
+  await put('joinCodes/TEAAAA', { classroomId: 'A', role: 'teacher' });
+  await put('joinCodes/STUAAA', { classroomId: 'A', role: 'student' });
+  await put('adminAlerts/a1', { uid: 'stuA', kind: 'aborted', read: false, classroomId: 'A' });
+  await put('adminAlerts/b1', { uid: 'stuB', kind: 'aborted', read: false, classroomId: 'B' });
+  await put('presence/stuA', { uid: 'stuA', classroomId: 'A', heartbeat: 1 });
+  await put('presence/stuB', { uid: 'stuB', classroomId: 'B', heartbeat: 1 });
 });
-const stu = env.authenticatedContext('stu').firestore();
-const adm = env.authenticatedContext('adm').firestore();
-const oth = env.authenticatedContext('other').firestore();
-const tea = env.authenticatedContext('tea').firestore();
-const off = env.authenticatedContext('off').firestore();
-const newT = env.authenticatedContext('newteacher').firestore();
-const j1 = env.authenticatedContext('join1').firestore();
-const j2 = env.authenticatedContext('join2').firestore();
-const j3 = env.authenticatedContext('join3').firestore();
+const as = (uid) => env.authenticatedContext(uid).firestore();
+const [own, legacy, roomA, teaA, offA, stuA] = ['own', 'legacy', 'roomA', 'teaA', 'offA', 'stuA'].map(as);
+const usersOf = (f, cid) => getDocs(query(collection(f, 'users'), where('classroomId', '==', cid)));
+const join = (uid, d) => setDoc(doc(as(uid), `users/${uid}`), { displayName: uid, ...d });
+
 const checks = [
-  ['生徒は通知時刻を変えられる', assertSucceeds(updateDoc(doc(stu, 'users/stu'), { notifyHours: [8] }))],
-  ['生徒は自分を管理者にできない', assertFails(updateDoc(doc(stu, 'users/stu'), { role: 'admin' }))],
-  ['生徒は強度を変えられない', assertFails(updateDoc(doc(stu, 'users/stu'), { intensity: { level: 1 } }))],
-  ['生徒はスコアを変えられない', assertFails(updateDoc(doc(stu, 'users/stu'), { score: 100 }))],
-  ['生徒は習慣データを書けない', assertFails(setDoc(doc(stu, 'users/stu/daily/2026-12-09'), { score: 100 }))],
-  ['生徒は習慣データを読める', assertSucceeds(getDoc(doc(stu, 'users/stu/daily/2026-12-09')))],
-  ['生徒は予定を追加できる', assertSucceeds(addDoc(collection(stu, 'users/stu/events'), { title: '期末' }))],
-  ['他の生徒のデータは読めない', assertFails(getDoc(doc(oth, 'users/stu/sets/s1')))],
-  ['管理者は強度を変えられる', assertSucceeds(updateDoc(doc(adm, 'users/stu'), { intensity: { level: 4 } }))],
-  ['管理者は問題セットの日付を引き直せる', assertSucceeds(updateDoc(doc(adm, 'users/stu/sets/s1'), { nextDue: '2026-12-12' }))],
-  ['管理者は予定を追加できる', assertSucceeds(addDoc(collection(adm, 'users/stu/events'), { title: '入試' }))],
-  ['管理者は強度の履歴を残せる', assertSucceeds(addDoc(collection(adm, 'users/stu/intensityLog'), { level: 4 }))],
-  ['生徒は強度の履歴を書けない', assertFails(addDoc(collection(stu, 'users/stu/intensityLog'), { level: 1 }))],
-  ['生徒は使えるモードを変えられない', assertFails(updateDoc(doc(stu, 'users/stu'), { allowedModes: ['exam'] }))],
-  ['管理者は使えるモードを許可できる', assertSucceeds(updateDoc(doc(adm, 'users/stu'), { allowedModes: ['daily', 'exam'] }))],
-  ['管理者は講師アカウントを作れる', assertSucceeds(setDoc(doc(adm, 'users/t2'), { role: 'teacher', displayName: '新講師' }))],
-  ['管理者でも他人を管理者としては作れない', assertFails(setDoc(doc(adm, 'users/t3'), { role: 'admin' }))],
-  ['自分で講師として登録はできない', assertFails(setDoc(doc(newT, 'users/newteacher'), { role: 'teacher' }))],
-  ['講師は生徒を見られる', assertSucceeds(getDoc(doc(tea, 'users/stu')))],
-  ['講師は生徒の問題・習慣データを見られる', assertSucceeds(getDoc(doc(tea, 'users/stu/sets/s1')))],
-  ['講師は実施中・記録を見られる', assertSucceeds(getDoc(doc(tea, 'adminAlerts/a1')))],
-  ['講師は強度を変えられない', assertFails(updateDoc(doc(tea, 'users/stu'), { intensity: { level: 5 } }))],
-  ['講師は問題セットを変えられない', assertFails(updateDoc(doc(tea, 'users/stu/sets/s1'), { nextDue: '2027-01-01' }))],
-  ['講師は予定を追加できない', assertFails(addDoc(collection(tea, 'users/stu/events'), { title: 'x' }))],
-  ['講師は記録を既読にできない', assertFails(updateDoc(doc(tea, 'adminAlerts/a1'), { read: true }))],
-  ['講師は自分を管理者にできない', assertFails(updateDoc(doc(tea, 'users/tea'), { role: 'admin' }))],
-  ['停止した講師は生徒を見られない', assertFails(getDoc(doc(off, 'users/stu')))],
-  ['教室コードが正しければ生徒として登録できる', assertSucceeds(setDoc(doc(j1, 'users/join1'), { role: 'student', classCode: 'AB12CD', displayName: '新入生' }))],
-  ['教室コードが違うと登録できない', assertFails(setDoc(doc(j2, 'users/join2'), { role: 'student', classCode: 'XXXXXX' }))],
-  ['教室コードなしでは登録できない', assertFails(setDoc(doc(j3, 'users/join3'), { role: 'student' }))],
-  ['生徒は教室コードを読めない', assertFails(getDoc(doc(stu, 'secrets/classCode')))],
-  ['講師も教室コードを読めない', assertFails(getDoc(doc(tea, 'secrets/classCode')))],
-  ['管理者は教室コードを読める', assertSucceeds(getDoc(doc(adm, 'secrets/classCode')))],
-  ['管理者は教室コードを変えられる', assertSucceeds(setDoc(doc(adm, 'secrets/classCode'), { code: 'ZZ99ZZ' }))],
-  ['生徒は教室コードを変えられない', assertFails(setDoc(doc(stu, 'secrets/classCode'), { code: 'HACK' }))],
+  // 生徒
+  ['生徒は通知時刻を変えられる', () => assertSucceeds(updateDoc(doc(stuA, 'users/stuA'), { notifyHours: [8] }))],
+  ['生徒は立場を変えられない', () => assertFails(updateDoc(doc(stuA, 'users/stuA'), { role: 'admin' }))],
+  ['生徒は所属の教室を変えられない', () => assertFails(updateDoc(doc(stuA, 'users/stuA'), { classroomId: 'B' }))],
+  ['生徒は強度・使えるモードを変えられない', () => assertFails(updateDoc(doc(stuA, 'users/stuA'), { intensity: { level: 1 }, allowedModes: ['exam'] }))],
+  ['生徒はほかの教室の生徒を見られない', () => assertFails(getDoc(doc(stuA, 'users/stuB')))],
+  ['生徒はコードの一覧を見られない', () => assertFails(getDoc(doc(stuA, 'classroomCodes/A')))],
+  ['joinCodes は一覧できない', () => assertFails(getDocs(collection(stuA, 'joinCodes')))],
+  // 登録
+  ['生徒用コードで生徒として登録できる', () => assertSucceeds(join('n1', { role: 'student', classroomId: 'A', joinCode: 'STUAAA' }))],
+  ['生徒用コードで教室にはなれない', () => assertFails(join('n2', { role: 'admin', classroomId: 'A', joinCode: 'STUAAA' }))],
+  ['コードと違う教室には入れない', () => assertFails(join('n3', { role: 'student', classroomId: 'B', joinCode: 'STUAAA' }))],
+  ['教室用コードで教室として登録できる', () => assertSucceeds(join('n4', { role: 'admin', classroomId: 'A', joinCode: 'ADMAAA' }))],
+  ['講師用コードで講師として登録できる', () => assertSucceeds(join('n5', { role: 'teacher', classroomId: 'A', joinCode: 'TEAAAA' }))],
+  ['ないコードでは登録できない', () => assertFails(join('n6', { role: 'student', classroomId: 'A', joinCode: 'NOPE00' }))],
+  ['自分で管理者にはなれない', () => assertFails(join('n7', { role: 'owner', classroomId: '', joinCode: 'ADMAAA' }))],
+  // 講師A
+  ['講師は自分の教室の生徒を見られる', () => assertSucceeds(getDoc(doc(teaA, 'users/stuA')))],
+  ['講師は生徒を変えられない', () => assertFails(updateDoc(doc(teaA, 'users/stuA'), { intensity: { level: 5 } }))],
+  ['講師は問題を変えられない', () => assertFails(updateDoc(doc(teaA, 'users/stuA/sets/s1'), { nextDue: '2027-01-01' }))],
+  ['講師はコードを見られない', () => assertFails(getDoc(doc(teaA, 'classroomCodes/A')))],
+  ['講師は記録を既読にできない', () => assertFails(updateDoc(doc(teaA, 'adminAlerts/a1'), { read: false }))],
+  ['講師はほかの教室を見られない', () => assertFails(getDoc(doc(teaA, 'users/stuB')))],
+  // 教室A
+  ['教室は自分の教室の生徒を見られる', () => assertSucceeds(getDoc(doc(roomA, 'users/stuA')))],
+  ['教室は自分の教室の生徒の問題を見られる', () => assertSucceeds(getDoc(doc(roomA, 'users/stuA/sets/s1')))],
+  ['教室は自分の教室の生徒の強度・モードを変えられる', () => assertSucceeds(updateDoc(doc(roomA, 'users/stuA'), { intensity: { level: 4 }, allowedModes: ['daily', 'exam'] }))],
+  ['教室はほかの教室の生徒を見られない', () => assertFails(getDoc(doc(roomA, 'users/stuB')))],
+  ['教室はほかの教室の生徒の問題を見られない', () => assertFails(getDoc(doc(roomA, 'users/stuB/sets/s1')))],
+  ['教室はほかの教室の生徒を変えられない', () => assertFails(updateDoc(doc(roomA, 'users/stuB'), { allowedModes: ['exam'] }))],
+  ['教室は生徒をほかの教室に移せない', () => assertFails(updateDoc(doc(roomA, 'users/stuA'), { classroomId: 'B' }))],
+  ['教室は生徒を教室にできない', () => assertFails(updateDoc(doc(roomA, 'users/stuA'), { role: 'admin' }))],
+  ['教室は講師を停止できる', () => assertSucceeds(updateDoc(doc(roomA, 'users/teaA'), { role: 'disabled' }))],
+  ['教室は講師を再開できる', () => assertSucceeds(updateDoc(doc(roomA, 'users/offA'), { role: 'teacher' }))],
+  ['教室は自分の教室の一覧を読める', () => assertSucceeds(usersOf(roomA, 'A'))],
+  ['教室は全員の一覧は読めない', () => assertFails(getDocs(collection(roomA, 'users')))],
+  ['教室はほかの教室の一覧を読めない', () => assertFails(usersOf(roomA, 'B'))],
+  ['教室は自分の教室の記録を見て既読にできる', () => assertSucceeds(updateDoc(doc(roomA, 'adminAlerts/a1'), { read: true }))],
+  ['教室はほかの教室の記録を見られない', () => assertFails(getDoc(doc(roomA, 'adminAlerts/b1')))],
+  ['教室は自分の教室の実施中を見られる', () => assertSucceeds(getDocs(query(collection(roomA, 'presence'), where('classroomId', '==', 'A'))))],
+  ['教室はほかの教室の実施中を見られない', () => assertFails(getDoc(doc(roomA, 'presence/stuB')))],
+  ['教室は自分の教室のコードを見られる', () => assertSucceeds(getDoc(doc(roomA, 'classroomCodes/A')))],
+  ['教室はほかの教室のコードを見られない', () => assertFails(getDoc(doc(roomA, 'classroomCodes/B')))],
+  ['教室は生徒用コードを作り直せる', () => assertSucceeds(updateDoc(doc(roomA, 'classroomCodes/A'), { student: 'STUA22' }))],
+  ['教室は教室用コードを変えられない', () => assertFails(updateDoc(doc(roomA, 'classroomCodes/A'), { admin: 'HACK00' }))],
+  ['教室は生徒用の新しいコードを作れる', () => assertSucceeds(setDoc(doc(roomA, 'joinCodes/STUA22'), { classroomId: 'A', role: 'student' }))],
+  ['教室は教室用のコードを作れない', () => assertFails(setDoc(doc(roomA, 'joinCodes/ADM999'), { classroomId: 'A', role: 'admin' }))],
+  ['教室はほかの教室のコードを作れない', () => assertFails(setDoc(doc(roomA, 'joinCodes/STUB99'), { classroomId: 'B', role: 'student' }))],
+  ['既存のコードは上書きできない', () => assertFails(setDoc(doc(roomA, 'joinCodes/TEAAAA'), { classroomId: 'A', role: 'student' }))],
+  ['教室は教室を作れない', () => assertFails(setDoc(doc(roomA, 'classrooms/C'), { name: 'C' }))],
+  // 停止・再開（上で teaA を停止、offA を再開している）
+  ['停止した講師は生徒を見られない', () => assertFails(getDoc(doc(teaA, 'users/stuA')))],
+  ['再開した講師は生徒を見られる', () => assertSucceeds(getDoc(doc(offA, 'users/stuA')))],
+  // 管理者
+  ['管理者はどの教室の生徒も見られる', () => assertSucceeds(getDoc(doc(own, 'users/stuB/sets/s1')))],
+  ['管理者は全員の一覧を読める', () => assertSucceeds(getDocs(collection(own, 'users')))],
+  ['管理者は生徒を教室に入れられる', () => assertSucceeds(updateDoc(doc(own, 'users/stuB'), { classroomId: 'A' }))],
+  ['管理者は教室を作れる', () => assertSucceeds(setDoc(doc(own, 'classrooms/C'), { name: '教室C' }))],
+  ['管理者はどの教室のコードも見られる', () => assertSucceeds(getDoc(doc(own, 'classroomCodes/B')))],
+  ['管理者は教室用コードを作れる', () => assertSucceeds(setDoc(doc(own, 'joinCodes/ADMCCC'), { classroomId: 'C', role: 'admin' }))],
+  ['管理者はどの教室の記録も見られる', () => assertSucceeds(getDoc(doc(own, 'adminAlerts/b1')))],
+  ['以前の教室アカウントは管理者として扱う', () => assertSucceeds(getDoc(doc(legacy, 'classroomCodes/B')))],
+  // 実施中・中断
+  ['生徒は自分の教室の名前で実施中を書ける', () => assertSucceeds(setDoc(doc(stuA, 'presence/stuA'), { uid: 'stuA', classroomId: 'A', heartbeat: 2 }))],
+  ['生徒はほかの教室の名前では書けない', () => assertFails(setDoc(doc(stuA, 'presence/stuA'), { uid: 'stuA', classroomId: 'B', heartbeat: 3 }))],
+  ['生徒は自分の教室あてに中断を記録できる', () => assertSucceeds(addDoc(collection(stuA, 'adminAlerts'), { uid: 'stuA', kind: 'aborted', read: false, classroomId: 'A' }))],
+  ['生徒はほかの教室あてには記録できない', () => assertFails(addDoc(collection(stuA, 'adminAlerts'), { uid: 'stuA', kind: 'aborted', read: false, classroomId: 'B' }))],
+  ['調整値は管理者だけ変えられる', () => assertFails(setDoc(doc(roomA, 'config/app'), { passRate: 0.1 }))],
 ];
 let ng = 0;
-for (const [name, p] of checks) {
-  try { await p; console.log('✅', name); } catch (e) { ng++; console.log('❌', name, e.message); }
+for (const [name, fn] of checks) {
+  try { await fn(); console.log('✅', name); } catch (e) { ng++; console.log('❌', name, e.message); }
 }
+console.log(`${checks.length - ng}/${checks.length} 件 OK`);
 await env.cleanup();
 process.exit(ng ? 1 : 0);

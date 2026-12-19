@@ -10,7 +10,8 @@ const addDays = (day, n) => { const d = new Date(day + 'T00:00:00Z'); d.setUTCDa
 const ts = (day, h) => Date.parse(day + 'T00:00:00Z') - 9 * 3600e3 + h * 3600e3;
 
 async function seed() {
-  await db.doc('users/admin1').set({ role: 'admin', displayName: '教室', fcmTokens: [] });
+  await db.doc('users/owner1').set({ role: 'owner', displayName: '管理者', fcmTokens: [] });
+  await db.doc('users/roomA').set({ role: 'admin', classroomId: 'A', displayName: '教室A', fcmTokens: [] });
   // まじめ：テスト8日前
   const a = db.doc('users/good');
   await a.set({ role: 'student', displayName: 'まじめ', fcmTokens: [], score: 90, intensity: { level: 3, source: 'rule', reason: '', decidedAt: 0 } });
@@ -24,7 +25,7 @@ async function seed() {
   }
   // サボり：前回70点、未実施がたまっている
   const b = db.doc('users/lazy');
-  await b.set({ role: 'student', displayName: 'サボり', fcmTokens: [], score: 70 });
+  await b.set({ role: 'student', classroomId: 'A', displayName: 'サボり', fcmTokens: [], score: 70 });
   for (let i = 0; i < 4; i++) await b.collection('sets').doc('x' + i).set({ title: 'X' + i, stage: 0, nextDue: addDays(y, -i), lastDoneDay: null, createdAt: ts('2026-11-25', 10), activeCount: 2 });
   await b.collection('attempts').add({ type: 'review', setId: 'x0', day: y, total: 5, correct: 1, score: 0, durationSec: 40, aborted: true, startedAt: ts(y, 22) });
   for (let i = 1; i <= 13; i++) {
@@ -71,6 +72,7 @@ assert.ok(lazy.score < 60, `サボりのスコアが基準未満（${lazy.score}
 assert.equal(lazy.intensity.level, 2, 'スコアが低いので軽く');
 const alert = (await db.doc(`adminAlerts/low_lazy_${today}`).get()).data();
 assert.equal(alert.kind, 'low_score');
+assert.equal(alert.classroomId, 'A', '記録は生徒の教室あて');
 
 // 2回目は実行しない／管理者固定は変えない
 await db.doc('users/good').update({ intensity: { level: 2, source: 'admin', reason: '部活', decidedAt: 0, lockedUntil: '2026-12-20' } });

@@ -1,7 +1,7 @@
 import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes, NavLink, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './auth';
-import { firebaseConfigured } from './firebase';
+import { firebaseConfigured, STAFF_ENTRY } from './firebase';
 import Login from './pages/Login';
 import Home from './pages/Home';
 const Capture = lazy(() => import('./pages/Capture'));
@@ -29,8 +29,8 @@ function Shell() {
       </div>
     );
   if (loading) return <div className="center muted">読み込み中…</div>;
-  // /admin から始まるURLは教室（管理者・講師）用の入口
-  const staffEntry = loc.pathname.startsWith('/admin');
+  // /admin から始まるURLは教室（管理者・講師）用の入口。ログインも生徒用とは別
+  const staffEntry = STAFF_ENTRY;
   if (!fbUser) return <Login staff={staffEntry} />;
   if (!user && needsJoin)
     return staffEntry ? (
@@ -53,6 +53,18 @@ function Shell() {
     );
   // 管理者と講師（閲覧のみ）は管理画面
   const isAdmin = user.role === 'admin' || user.role === 'teacher';
+  // 入口とアカウントの種類が合わないとき
+  if (staffEntry !== isAdmin)
+    return (
+      <div className="page stack">
+        <h1>{staffEntry ? '教室の管理ページ' : '写真一問一答'}</h1>
+        <p>{staffEntry
+          ? <>「{user.displayName}」は生徒のアカウントです。生徒の方は <a href="/">生徒用のページ</a> を使ってください。</>
+          : <>「{user.displayName}」は先生（管理者・講師）のアカウントです。<a href="/admin">管理用のページ</a> を使ってください。</>}</p>
+        <p className="small muted">このページでは別のアカウントでログインし直せます。</p>
+        <button className="btn" onClick={logout}>ログアウトして別のアカウントで入る</button>
+      </div>
+    );
   return (
     <>
       {!inTest && <InstallGuide />}
@@ -74,16 +86,17 @@ function Shell() {
           <Route path="/test/:type/:setId" element={<Test />} />
           <Route path="/calendar" element={<CalendarPage />} />
           <Route path="/settings" element={<Settings />} />
-          <Route path="/admin" element={isAdmin ? <Admin /> : <Navigate to="/" />} />
-          <Route path="/admin/student/:uid" element={isAdmin ? <AdminStudent /> : <Navigate to="/" />} />
-          <Route path="*" element={<Navigate to="/" />} />
+          <Route path="/admin" element={<Admin />} />
+          <Route path="/admin/student/:uid" element={<AdminStudent />} />
+          <Route path="/admin/settings" element={<Settings />} />
+          <Route path="*" element={<Navigate to={isAdmin ? '/admin' : '/'} />} />
         </Routes>
         </Suspense>
       </main>
       {!inTest && (
         <nav className="tabbar">
           {isAdmin ? (
-            <NavLink to="/admin">管理</NavLink>
+            <NavLink to="/admin" end>管理</NavLink>
           ) : (
             <>
               <NavLink to="/" end>ホーム</NavLink>
@@ -92,7 +105,7 @@ function Shell() {
               <NavLink to="/weak">苦手</NavLink>
             </>
           )}
-          <NavLink to="/settings">設定</NavLink>
+          <NavLink to={isAdmin ? '/admin/settings' : '/settings'}>設定</NavLink>
         </nav>
       )}
     </>

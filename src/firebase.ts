@@ -14,7 +14,13 @@ const config = {
   messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID,
   appId: env.VITE_FIREBASE_APP_ID,
 };
-export const app = initializeApp(config);
+/**
+ * 入口：/admin から始まるURLで開いたら教室（管理者・講師）用。
+ * 生徒用と別の名前のアプリ枠にするので、ログイン状態も別々に保存される
+ * （同じスマホ・同じブラウザで、生徒用と管理用に別のアカウントでログインしておける）
+ */
+export const STAFF_ENTRY = typeof location !== 'undefined' && location.pathname.startsWith('/admin');
+export const app = STAFF_ENTRY ? initializeApp(config, 'staff') : initializeApp(config);
 
 export const auth = getAuth(app);
 export const db = getFirestore(app);

@@ -64,6 +64,11 @@
 - `backToDigital`：超苦手 → 苦手リストに戻す
 - テスト前用：`schedulePretest`（modes.js）。`pretestPlan(日数)` = [1,2,4,6,9,12] のうち期日より前＋期日
 
+## 入口とログインの分離
+- `src/firebase.ts`：URL が `/admin` で始まると Firebase アプリを `staff` という名前で起動。ログイン情報は アプリ名ごとに保存されるので、生徒用（既定の名前）と別になる
+- 管理側のページはすべて `/admin` の下（`/admin/settings` など）。再読み込みしても管理用のログインのまま
+- 管理用はマニフェストを `manifest-admin.webmanifest`（start_url `/admin`）に差し替え
+
 ## 教室コード
 - `secrets/classCode`（{ code }）は管理者だけが読み書きできる
 - 生徒の `users/{uid}` 作成はルールで `classCode == secrets/classCode.code` を確認（ルールの get() は読み取り権限と関係なく読める）。生徒の端末はコードを知らなくても照合できる

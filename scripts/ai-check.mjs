@@ -1,13 +1,14 @@
 // 写真の読み取りを本物の AI で確かめる（アプリと同じ指示文・同じ送り方）
-// 使い方: GEMINI_API_KEY=... node scripts/ai-check.mjs [画像] [モデル,モデル,...]
+// 使い方: GEMINI_API_KEY=... node scripts/ai-check.mjs [モデル,モデル,...]
+// 見本：scripts/fixtures/ocr-problem.jpg（解いた問題。1-(3)は空欄、2-(1)は間違い）と ocr-answer.jpg（解答）
 import { readFileSync } from 'node:fs';
-import { DEFAULT_MODEL, OCR_PROMPT } from '../src/shared/ai.js';
+import { DEFAULT_MODEL, buildOcrParts } from '../src/shared/ai.js';
 
 const key = process.env.GEMINI_API_KEY;
 if (!key) { console.error('GEMINI_API_KEY がありません'); process.exit(1); }
-const img = process.argv[2] || new URL('./fixtures/ocr-sample.jpg', import.meta.url).pathname;
-const models = (process.argv[3] || DEFAULT_MODEL).split(',').map((s) => s.trim()).filter(Boolean);
-const b64 = readFileSync(img).toString('base64');
+const models = (process.argv[2] || DEFAULT_MODEL).split(',').map((s) => s.trim()).filter(Boolean);
+const img = (name) => ({ mime: 'image/jpeg', data: readFileSync(new URL(`./fixtures/${name}`, import.meta.url)).toString('base64') });
+const parts = buildOcrParts([img('ocr-problem.jpg')], [img('ocr-answer.jpg')]);
 let ok = false;
 
 for (const model of models) {
@@ -16,10 +17,7 @@ for (const model of models) {
     method: 'POST',
     // キーに「ウェブサイトの制限」をかけていても通るように、アプリと同じ送り元を名乗る
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key, Referer: 'https://question-1answer.web.app/' },
-    body: JSON.stringify({
-      contents: [{ parts: [{ inline_data: { mime_type: 'image/jpeg', data: b64 } }, { text: OCR_PROMPT }] }],
-      generationConfig: { responseMimeType: 'application/json', temperature: 0.2 },
-    }),
+    body: JSON.stringify({ contents: [{ parts }], generationConfig: { responseMimeType: 'application/json', temperature: 0.2 } }),
   });
   const sec = ((Date.now() - t) / 1000).toFixed(1);
   console.log(`\n== ${model}${model === DEFAULT_MODEL ? '（いまの既定）' : ''}：HTTP ${res.status}・${sec}秒`);
@@ -28,9 +26,13 @@ for (const model of models) {
   const text = j.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') ?? '';
   try {
     const o = JSON.parse(text.match(/\{[\s\S]*\}/)?.[0] ?? '');
-    console.log('  教科:', o.subject);
-    for (const i of o.items ?? []) console.log(`  ${i.missed ? '✗' : '・'} ${i.question} → ${i.answer}`);
-    if (model === DEFAULT_MODEL && (o.items ?? []).length) ok = true;
+    console.log(`  教科: ${o.subject}／空欄で作らなかった: ${o.blank}問`);
+    let n = 0;
+    for (const s of o.sections ?? []) {
+      console.log(`  ■ ${s.title}`);
+      for (const i of s.items ?? []) { n++; console.log(`    ${i.missed ? '✗' : '・'} ${i.question} → ${i.answer}　［まちがい選択肢: ${(i.choices || []).join('／')}］`); }
+    }
+    if (model === DEFAULT_MODEL && n > 0) ok = true;
   } catch { console.log('  JSON として読めない返事:', text.slice(0, 300)); }
 }
 process.exit(ok || !models.includes(DEFAULT_MODEL) ? 0 : 1);

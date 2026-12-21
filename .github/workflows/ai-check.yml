@@ -18,4 +18,4 @@ jobs:
       - env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           MODELS: ${{ inputs.models }}
-        run: node scripts/ai-check.mjs "" "$MODELS"
+        run: node scripts/ai-check.mjs "$MODELS"

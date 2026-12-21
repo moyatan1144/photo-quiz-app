@@ -4,6 +4,7 @@ import { db, messaging } from './admin.mjs';
 import { computeScore, DEFAULT_SCORE } from '../src/shared/score.js';
 import { levelOf, nextEvent, ruleLevel, rescheduleSet, DEFAULT_LEVEL } from '../src/shared/levels.js';
 import { isActive } from '../src/shared/modes.js';
+import { DEFAULT_MODEL } from '../src/shared/ai.js';
 
 const JST = 9 * 3600 * 1000;
 const dayOf = (t) => new Date(t + JST).toISOString().slice(0, 10);
@@ -180,7 +181,7 @@ export async function runDaily({ today, dry = false, force = false, log = consol
 async function judgeWithAI(students, log) {
   const key = process.env.GEMINI_SERVER_API_KEY;
   if (!key || !students.length) return {};
-  const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+  const model = process.env.GEMINI_MODEL || DEFAULT_MODEL;
   const out = {};
   const prompt = (list) => `あなたは塾の学習コーチです。一問一答アプリで復習している生徒ごとに、明日からの「暗記の強度」を1〜5で決めてください。
 強度の意味：1=ゆったり(習慣づくり優先) 2=やや軽め 3=標準 4=テスト前(2週間前〜) 5=直前(5日前〜)

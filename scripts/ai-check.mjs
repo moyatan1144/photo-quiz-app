@@ -26,12 +26,16 @@ for (const model of models) {
   const text = j.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') ?? '';
   try {
     const o = JSON.parse(text.match(/\{[\s\S]*\}/)?.[0] ?? '');
-    console.log(`  教科: ${o.subject}／空欄で作らなかった: ${o.blank}問`);
+    console.log(`  教科: ${o.subject}`);
     let n = 0;
     for (const s of o.sections ?? []) {
       console.log(`  ■ ${s.title}`);
-      for (const i of s.items ?? []) { n++; console.log(`    ${i.missed ? '✗' : '・'} ${i.question} → ${i.answer}　［まちがい選択肢: ${(i.choices || []).join('／')}］`); }
+      for (const i of s.items ?? []) {
+        if (!i.blank) n++;
+        console.log(`    ${i.blank ? '（空欄→作らない）' : i.missed ? '✗' : '・'} ${i.question} → ${i.answer}${i.blank ? '' : `　［まちがい選択肢: ${(i.choices || []).join('／')}］`}`);
+      }
     }
+    console.log(`  → 作る問題 ${n}問`);
     if (model === DEFAULT_MODEL && n > 0) ok = true;
   } catch { console.log('  JSON として読めない返事:', text.slice(0, 300)); }
 }

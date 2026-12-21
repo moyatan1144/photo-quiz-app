@@ -78,16 +78,20 @@ export function parseExtracted(text: string): Extracted {
   try {
     const obj = JSON.parse(m[0]);
     const raw = Array.isArray(obj.sections) ? obj.sections : Array.isArray(obj.items) ? [{ title: '', items: obj.items }] : [];
+    // 解答欄が空欄の問題は作らない（AIの印 "blank": true を見てアプリで外す）
+    let blank = 0;
     const sections: Section[] = raw
       .map((s: any, i: number) => ({
         title: typeof s?.title === 'string' && s.title.trim() ? s.title.trim() : `まとまり${i + 1}`,
-        items: (Array.isArray(s?.items) ? s.items : []).map(toItem).filter(Boolean) as Candidate[],
+        items: (Array.isArray(s?.items) ? s.items : [])
+          .filter((it: any) => { if (it?.blank === true) { blank++; return false; } return true; })
+          .map(toItem).filter(Boolean) as Candidate[],
       }))
       .filter((s: Section) => s.items.length > 0);
     return {
       subject: typeof obj.subject === 'string' ? obj.subject : '',
       sections,
-      blank: Math.max(0, Math.round(Number(obj.blank) || 0)),
+      blank: blank + Math.max(0, Math.round(Number(obj.blank) || 0)),
     };
   } catch {
     return empty;

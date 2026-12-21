@@ -28,7 +28,7 @@
     ],
     "headers": [
       {
-        "regex": "^/(?!assets/).*$",
+        "source": "**",
         "headers": [
           {
             "key": "Cache-Control",

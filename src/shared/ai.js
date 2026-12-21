@@ -1,7 +1,9 @@
 // AI（Gemini）の共通設定：アプリ（写真の読み取り）とスクリプト（強度の判断・確認）の両方から使う
 
 /** 既定のモデル。Google 側で古いモデルが使えなくなったらここを変える */
-export const DEFAULT_MODEL = 'gemini-3.5-flash';
+export const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
+/** 混み合って使えないとき（503 など）に代わりに使うモデル */
+export const FALLBACK_MODEL = 'gemini-3-flash-preview';
 
 /** 写真 → 一問一答 の指示文 */
 export const OCR_PROMPT = `この画像は、生徒が解いた問題（問題集・プリント・ノート・テストなど）の写真です。

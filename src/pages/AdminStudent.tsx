@@ -263,8 +263,8 @@ export default function AdminStudent({ base }: { base: string }) {
         <ul className="list">
           {atts.map((a) => (
             <li key={a.id} className="row between small">
-              <span>{a.day.slice(5).replace('-', '/')} {T[a.type]}{a.timeAttack ? '（TA）' : ''}</span>
-              <span>{a.aborted ? <span className="ng">中断</span> : `${Math.round(a.score * 100)}% ${a.correct}/${a.total}`}　{formatDuration(a.durationSec)}</span>
+              <span>{a.day.slice(5).replace('-', '/')} {T[a.type]}</span>
+              <span>{a.aborted ? <span className="ng">中断</span> : a.marks ? `${Math.round(a.score * 100)}% ○${a.marks.o} △${a.marks.t} ×${a.marks.x}` : `${Math.round(a.score * 100)}% ${a.correct}/${a.total}`}　{formatDuration(a.durationSec)}</span>
             </li>
           ))}
           {atts.length === 0 && <li className="muted">まだありません</li>}

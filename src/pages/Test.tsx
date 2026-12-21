@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../auth';
 import { getSet, heartbeat, listQuestions, recordAbort, reportAbortToAdmin, saveResult, setPresence } from '../lib/db';
 import { formatDuration, todayJST } from '../lib/date';
 import { cycleOf, dailyFinalDay } from '../shared/modes.js';
-import { isCorrectInput, shuffle } from '../lib/srs';
-import type { Question, QuizSet, TestType } from '../lib/types';
+import { GRADING, SLOW_SEC, grade, isChoiceCorrect, isFinalCheck, makeChoices, nextCount, pickQuestions, tally } from '../shared/quiz.js';
+import type { Mark, Question, QuizSet, TestType } from '../lib/types';
 
 type Phase = 'loading' | 'intro' | 'running' | 'done' | 'aborted' | 'empty';
 
@@ -22,22 +22,27 @@ export default function Test() {
   const go = (p: Phase) => { phaseRef.current = p; setPhase(p); };
 
   const [pool, setPool] = useState<Question[]>([]);
+  /** 4択のまちがい選択肢を補うための問題（出題しない苦手の問題も含む） */
+  const [others, setOthers] = useState<Question[]>([]);
   const [qs, setQs] = useState<Question[]>([]);
   const [set, setSet] = useState<QuizSet | null>(null);
   const [idx, setIdx] = useState(0);
-  const [results, setResults] = useState<Record<string, boolean>>({});
-  const [input, setInput] = useState('');
-  const [judged, setJudged] = useState<boolean | null>(null);
-  const [timeAttack, setTimeAttack] = useState(sp.get('ta') === '1');
+  const [results, setResults] = useState<Record<string, Mark>>({});
+  /** いまの問題で押した選択肢と採点（押すまで null） */
+  const [picked, setPicked] = useState<{ choice: string; mark: Mark; sec: number } | null>(null);
+  const qStartRef = useRef(0);
   const [startedAt, setStartedAt] = useState(0);
   const [now, setNow] = useState(Date.now());
-  const [finalScore, setFinalScore] = useState<{ score: number; sec: number; nextDue?: string; becameWeak?: number; graduated?: boolean; finalFailed?: boolean; becameSuperWeak?: number; leftWeak?: number } | null>(null);
+  const [finalScore, setFinalScore] = useState<{ score: number; sec: number; nextCount?: number; nextDue?: string; becameWeak?: number; graduated?: boolean; finalFailed?: boolean; becameSuperWeak?: number; leftWeak?: number } | null>(null);
   const [saving, setSaving] = useState(false);
 
   const subject = sp.get('subject') ?? 'all';
   const count = Number(sp.get('count') ?? 0);
   const label = set ? `${LABEL[type]}：${set.title}` : LABEL[type];
-  const limitSec = timeAttack ? qs.length * config.timeAttackSecPerQuestion : 0;
+  const today = todayJST();
+  /** 最終チェックの日は全部出す。ふだんは前回の結果で決めた数（満点が続くと減る） */
+  const finalCheck = type === 'review' && isFinalCheck(set, today, config.dailyCycle);
+  const planned = type === 'review' ? (finalCheck ? 0 : set?.nextCount ?? 0) : count;
 
   // ---- 出題の準備 ----
   useEffect(() => {
@@ -47,11 +52,13 @@ export default function Test() {
       if (type === 'review' && setId) {
         const [s, q] = await Promise.all([getSet(user.uid, setId), listQuestions(user.uid, { setId })]);
         setSet(s);
+        setOthers(q);
         list = q.filter((x) => !x.weak); // 苦手リストの問題は普段の復習に出さない
       } else {
-        const all = await listQuestions(user.uid, type === 'weak' ? { weak: true } : undefined);
+        const all = await listQuestions(user.uid);
+        setOthers(all);
         // 超苦手（ノートで暗記中）はアプリでは出さない
-        list = all.filter((q) => !q.superWeak && (type === 'weak' || q.missCount >= config.weeklyMinMiss) && (subject === 'all' || q.subject === subject));
+        list = all.filter((q) => !q.superWeak && (type === 'weak' ? q.weak : q.missCount >= config.weeklyMinMiss) && (subject === 'all' || q.subject === subject));
       }
       setPool(list);
       go(list.length ? 'intro' : 'empty');
@@ -59,10 +66,12 @@ export default function Test() {
   }, [user, type, setId]);
 
   const prepare = useCallback(() => {
-    const ordered = shuffle(pool);
-    setQs(count > 0 ? ordered.slice(0, count) : ordered);
-    setIdx(0); setResults({}); setInput(''); setJudged(null);
-  }, [pool, count]);
+    setQs(pickQuestions(pool, planned));
+    setIdx(0); setResults({}); setPicked(null);
+  }, [pool, planned]);
+
+  // 4択の選択肢（問題ごとに1回だけ混ぜる）
+  const choices = useMemo(() => (qs[idx] ? makeChoices(qs[idx], others.length ? others : pool) : []), [qs, idx, others, pool]);
 
   useEffect(() => { if (phase === 'intro') prepare(); }, [phase, prepare]);
 
@@ -72,13 +81,13 @@ export default function Test() {
     go('aborted');
     const answered = Object.keys(results).length;
     recordAbort(user.uid, {
-      type, setId, total: qs.length, correct: Object.values(results).filter(Boolean).length,
-      score: 0, durationSec: Math.round((Date.now() - startedAt) / 1000), timeAttack, aborted: true,
+      type, setId, total: qs.length, correct: Object.values(results).filter((m) => m === 'o').length,
+      score: 0, durationSec: Math.round((Date.now() - startedAt) / 1000), aborted: true,
       startedAt, finishedAt: Date.now(),
     }).catch(() => {});
     if (answered > 0) reportAbortToAdmin(user.uid, user.displayName, type, user.classroomId ?? '').catch(() => {});
     setPresence(user.uid, { name: user.displayName, status: 'idle', classroomId: user.classroomId ?? '' }).catch(() => {});
-  }, [user, results, qs, startedAt, timeAttack, type, setId]);
+  }, [user, results, qs, startedAt, type, setId]);
 
   useEffect(() => {
     if (phase !== 'running') return;
@@ -114,49 +123,59 @@ export default function Test() {
   const elapsed = phase === 'running' ? Math.max(0, (now - startedAt) / 1000) : 0;
 
   // ---- 終了処理 ----
-  const finish = useCallback(async (res: Record<string, boolean>) => {
+  const finish = useCallback(async (res: Record<string, Mark>) => {
     if (!user || phaseRef.current !== 'running') return;
     go('done');
     setSaving(true);
-    const correct = qs.filter((q) => res[q.id]).length;
-    const score = qs.length ? correct / qs.length : 0;
+    const t = tally(qs.map((q) => res[q.id] ?? 'x'));
+    const score = t.rate;
     const sec = Math.round((Date.now() - startedAt) / 1000);
-    setFinalScore({ score, sec });
+    // 次回の出題数（そのテストの問題数を上限に、満点なら減らす）
+    const nc = set ? nextCount(pool.length, qs.length, t) : undefined;
+    setFinalScore({ score, sec, nextCount: nc });
     try {
       const r = await saveResult(user.uid, config, qs, res, {
-        type, setId, total: qs.length, correct, score, durationSec: sec, timeAttack, aborted: false,
+        type, setId, total: qs.length, correct: t.o, score, durationSec: sec, aborted: false,
+        marks: { o: t.o, t: t.t, x: t.x }, points: t.points,
         startedAt, finishedAt: Date.now(),
-      }, set ?? undefined);
+      }, set ?? undefined, nc);
       const fresh = set ? await getSet(user.uid, set.id) : null;
-      setFinalScore({ score, sec, nextDue: fresh?.nextDue, becameWeak: r.becameWeak, graduated: r.graduated, finalFailed: r.finalFailed, becameSuperWeak: r.becameSuperWeak, leftWeak: r.leftWeak });
+      setFinalScore({ score, sec, nextCount: nc, nextDue: fresh?.nextDue, becameWeak: r.becameWeak, graduated: r.graduated, finalFailed: r.finalFailed, becameSuperWeak: r.becameSuperWeak, leftWeak: r.leftWeak });
     } finally {
       setSaving(false);
       setPresence(user.uid, { name: user.displayName, status: 'idle', classroomId: user.classroomId ?? '' }).catch(() => {});
     }
-  }, [user, qs, startedAt, config, type, setId, timeAttack, set]);
-
-  useEffect(() => {
-    if (phase === 'running' && timeAttack && elapsed >= limitSec) finish(results);
-  }, [elapsed]);
+  }, [user, qs, pool, startedAt, config, type, setId, set]);
 
   function start() {
     if (!user) return;
     setStartedAt(Date.now());
     setNow(Date.now());
+    qStartRef.current = Date.now();
     go('running');
     setPresence(user.uid, {
       name: user.displayName, status: 'testing', testType: type, label, progress: `1/${qs.length}`, startedAt: Date.now(), classroomId: user.classroomId ?? '',
     }).catch(() => {});
   }
 
-  function answer(correct: boolean) {
+  /** 選択肢を押した：かかった時間で ○／△ を決める */
+  function choose(choice: string) {
+    if (picked) return;
     const q = qs[idx];
-    const next = { ...results, [q.id]: correct };
-    setResults(next);
-    setInput(''); setJudged(null);
-    if (idx + 1 >= qs.length) finish(next);
+    const sec = (Date.now() - qStartRef.current) / 1000;
+    setPicked({ choice, mark: grade(isChoiceCorrect(q, choice), sec), sec });
+  }
+
+  function next() {
+    if (!picked) return;
+    const q = qs[idx];
+    const res = { ...results, [q.id]: picked.mark };
+    setResults(res);
+    setPicked(null);
+    if (idx + 1 >= qs.length) finish(res);
     else {
       setIdx(idx + 1);
+      qStartRef.current = Date.now();
       if (user) heartbeat(user.uid, `${idx + 2}/${qs.length}`).catch(() => {});
     }
   }
@@ -182,22 +201,29 @@ export default function Test() {
         )}
         <h1>{label}</h1>
         <p className="big-num">{qs.length}<small>問</small></p>
+        {type === 'review' && qs.length < pool.length && <p className="center small muted">全{pool.length}問から（前回の結果で数を調整しています）</p>}
+        {finalCheck && <p className="center small"><b>最終チェック</b>：全部の問題を出します</p>}
         <div className="notice">
           <b>🔒 1回のテストは集中して解こう</b>
           <p>テスト中に画面を移動する（ホームに戻る・他のアプリを開く・戻るボタン）と、<b>最初からやり直し</b>になっちゃうよ。</p>
         </div>
-        <p className="small muted">答えを入力すると、アプリが採点します。</p>
-        <label className="row">
-          <input type="checkbox" checked={timeAttack} onChange={(e) => setTimeAttack(e.target.checked)} />
-          タイムアタック（制限 {formatDuration(qs.length * config.timeAttackSecPerQuestion)}）
-        </label>
+        <div className="card stack grading">
+          <b>4択・採点のしかた</b>
+          <table>
+            <tbody>
+              {GRADING.map((g) => <tr key={g.mark}><td className={`mark m-${g.mark}`}>{g.mark}</td><td>{g.label}</td><td>{g.point}点</td></tr>)}
+            </tbody>
+          </table>
+          <p className="small muted">△は点数では0.5点ですが、覚えたかどうかの判定では不正解として扱います。{SLOW_SEC}秒以内に押せるように覚えよう。</p>
+        </div>
         <button className="btn primary big" onClick={start}>スタート</button>
         <button className="link" onClick={() => nav(-1)}>やめる</button>
       </div>
     );
 
   if (phase === 'done' && finalScore) {
-    const missed = qs.filter((q) => results[q.id] === false || !(q.id in results));
+    const t = tally(qs.map((q) => results[q.id] ?? 'x'));
+    const notO = qs.filter((q) => results[q.id] !== 'o');
     const pct = Math.round(finalScore.score * 100);
     // 日頃用は写真のサイクル（合格ライン70%固定）、ほかは強度の合格ライン
     const isDaily = !!set && (set.mode || 'daily') !== 'exam';
@@ -209,7 +235,15 @@ export default function Test() {
       <div className="test-card stack">
         <h1>結果</h1>
         <p className={`big-num ${passed ? 'ok' : 'ng'}`}>{pct}<small>%</small></p>
-        <p className="center muted">{qs.length - missed.length}/{qs.length}問正解・{formatDuration(finalScore.sec)}</p>
+        <div className="mark-counts">
+          <div><span className="mark m-○">○</span><b>{t.o}</b></div>
+          <div><span className="mark m-△">△</span><b>{t.t}</b></div>
+          <div><span className="mark m-×">×</span><b>{t.x}</b></div>
+        </div>
+        <p className="center muted">{t.points}点 / {t.total}点・{formatDuration(finalScore.sec)}</p>
+        {finalScore.nextCount && finalScore.nextCount !== qs.length && !finalScore.graduated && (
+          <p className="center small">次回は <b>{finalScore.nextCount}問</b>（{finalScore.nextCount < qs.length ? '満点だったので減らします' : '少し増やします'}）</p>
+        )}
         {finalScore.graduated ? (
           <p className="center notice">🎉 <b>最終チェック合格！</b> この問題セットは覚えたので終わりです。</p>
         ) : finalScore.finalFailed ? (
@@ -232,11 +266,11 @@ export default function Test() {
           <p className="notice small">{finalScore.becameWeak}問が累計{config.weakThreshold}回ミスになったので<b>苦手リスト</b>に移しました。苦手リストから練習しよう。</p>
         )}
         {saving && <p className="muted center">保存中…</p>}
-        {missed.length > 0 && (
+        {notO.length > 0 && (
           <>
-            <h2>まちがえた問題</h2>
+            <h2>×・△の問題</h2>
             <ol className="qlist">
-              {missed.map((q) => <li key={q.id}>{q.question}<br /><span className="answer">{q.answer}</span></li>)}
+              {notO.map((q) => <li key={q.id}><span className={`mark m-${results[q.id] === 't' ? '△' : '×'}`}>{results[q.id] === 't' ? '△' : '×'}</span> {q.question}<br /><span className="answer">{q.answer}</span></li>)}
             </ol>
           </>
         )}
@@ -248,30 +282,35 @@ export default function Test() {
   // running
   const q = qs[idx];
   if (!q) return null;
-  const remain = limitSec - elapsed;
+  const qSec = Math.max(0, (now - qStartRef.current) / 1000);
   return (
     <div className="test-run">
       <div className="test-head">
         <span>{idx + 1} / {qs.length}</span>
-        <span className={timeAttack && remain < 10 ? 'ng' : ''}>
-          ⏱ {timeAttack ? `残り ${formatDuration(Math.max(0, remain))}` : formatDuration(elapsed)}
-        </span>
+        <span>⏱ {formatDuration(elapsed)}</span>
       </div>
       <div className="progress"><div style={{ width: `${(idx / qs.length) * 100}%` }} /></div>
+      {/* 6秒の目安（押すまで減っていく） */}
+      <div className={`qtimer ${picked || qSec < SLOW_SEC ? '' : 'over'}`}>
+        <div style={{ width: `${picked ? 0 : Math.max(0, 100 - (qSec / SLOW_SEC) * 100)}%` }} />
+      </div>
       <div className="test-q">{q.question}</div>
 
-      {judged === null ? (
-        <form className="stack" onSubmit={(e) => { e.preventDefault(); if (input.trim()) setJudged(isCorrectInput(input, q.answer)); }}>
-          <input autoFocus value={input} onChange={(e) => setInput(e.target.value)} placeholder="答えを入力"
-            enterKeyHint="done" autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} />
-          <button className="btn primary big" disabled={!input.trim()}>答え合わせ</button>
-          <button type="button" className="link small" onClick={() => setJudged(false)}>わからない</button>
-        </form>
-      ) : (
+      <div className="choices">
+        {choices.map((c) => {
+          const right = isChoiceCorrect(q, c);
+          const cls = !picked ? '' : right ? 'right' : c === picked.choice ? 'wrong' : 'dim';
+          return <button key={c} className={`choice ${cls}`} onClick={() => choose(c)} disabled={!!picked}>{c}</button>;
+        })}
+      </div>
+
+      {picked && (
         <>
-          <div className={`test-a ${judged ? 'ok' : 'ng'}`}>{judged ? '○ 正解' : '× 不正解'}<br /><small>答え：{q.answer}</small>
-            {!judged && input && <><br /><small className="muted">あなたの答え：{input}</small></>}</div>
-          <button className="btn primary big" autoFocus onClick={() => answer(judged)}>次へ</button>
+          <div className={`test-a ${picked.mark === 'o' ? 'ok' : picked.mark === 't' ? 'slow' : 'ng'}`}>
+            {picked.mark === 'o' ? '○ 正解' : picked.mark === 't' ? `△ 正解（${picked.sec.toFixed(1)}秒）` : '× 不正解'}
+            {picked.mark !== 'o' && <><br /><small>答え：{q.answer}</small></>}
+          </div>
+          <button className="btn primary big" autoFocus onClick={next}>{idx + 1 >= qs.length ? '結果を見る' : '次へ'}</button>
         </>
       )}
     </div>

@@ -4,7 +4,7 @@ import { useAuth } from '../auth';
 import { listQuestions } from '../lib/db';
 import type { Question } from '../lib/types';
 
-/** まとめテスト・苦手テストのモード選択（問題数・科目・タイムアタック） */
+/** まとめテスト・苦手テストのモード選択（問題数・科目） */
 export default function TestSetup() {
   const { type } = useParams<{ type: 'weekly' | 'weak' }>();
   const { user, config } = useAuth();
@@ -12,7 +12,6 @@ export default function TestSetup() {
   const [qs, setQs] = useState<Question[] | null>(null);
   const [subject, setSubject] = useState('all');
   const [count, setCount] = useState<number>(10);
-  const [ta, setTa] = useState(false);
 
   useEffect(() => {
     if (!user) return;
@@ -45,9 +44,7 @@ export default function TestSetup() {
               <button key={n} className={count === n ? 'on' : ''} onClick={() => setCount(n)}>{n === 0 ? '全部' : `${n}問`}</button>
             ))}
           </fieldset>
-          <label className="row"><input type="checkbox" checked={ta} onChange={(e) => setTa(e.target.checked)} />
-            タイムアタック（1問{config.timeAttackSecPerQuestion}秒 × 問題数）</label>
-          <button className="btn primary" onClick={() => nav(`/test/${type}?subject=${encodeURIComponent(subject)}&count=${count}&ta=${ta ? 1 : 0}`)}>
+          <button className="btn primary" onClick={() => nav(`/test/${type}?subject=${encodeURIComponent(subject)}&count=${count}`)}>
             開始（{count === 0 ? pool : Math.min(count, pool)}問）
           </button>
         </>

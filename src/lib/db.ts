@@ -7,7 +7,8 @@ import { AppConfig, DEFAULT_CONFIG } from './config';
 import { todayJST } from './date';
 import { applyAnswer } from './srs';
 import { initialFor, isActive, scheduleAfter } from '../shared/modes.js';
-import type { Role, Classroom, ClassroomCodes, SetMode, Attempt, Presence, Question, QuizSet, UserDoc, AdminAlert, TestType, StudyEvent, DailyRecord, IntensityLog } from './types';
+import { isRemembered } from '../shared/quiz.js';
+import type { Role, Classroom, ClassroomCodes, SetMode, Attempt, Mark, Presence, Question, QuizSet, UserDoc, AdminAlert, TestType, StudyEvent, DailyRecord, IntensityLog } from './types';
 import { levelOf, rescheduleSet } from '../shared/levels.js';
 import { backToDigital } from '../shared/memory.js';
 
@@ -153,7 +154,7 @@ export async function listQuestions(uid: string, filter?: { setId?: string; weak
 
 export async function createSet(
   uid: string, cfg: AppConfig,
-  input: { title: string; subject: string; image?: string; mode: SetMode; testDay?: string; items: { question: string; answer: string }[] },
+  input: { title: string; subject: string; image?: string; mode: SetMode; testDay?: string; items: { question: string; answer: string; choices?: string[]; section?: string }[] },
 ): Promise<string> {
   const today = todayJST();
   const sched = initialFor(input.mode, today, cfg.intervals, input.testDay);
@@ -172,6 +173,8 @@ export async function createSet(
     const q: Omit<Question, 'id'> = {
       setId: setRef.id, subject: input.subject, question: it.question, answer: it.answer,
       missCount: 0, correctCount: 0, weak: false, createdAt: Date.now(),
+      ...(it.choices?.length ? { choices: it.choices } : {}),
+      ...(it.section ? { section: it.section } : {}),
     };
     batch.set(doc(qCol(uid)), q);
   }
@@ -191,9 +194,12 @@ export async function deleteSet(uid: string, setId: string) {
 
 /** テスト終了時：各問題の成績・セットの次回予定・受験記録・要約をまとめて保存 */
 export async function saveResult(
-  uid: string, cfg: AppConfig, questions: Question[], results: Record<string, boolean>,
-  attempt: Omit<Attempt, 'id' | 'day'>, set?: QuizSet,
+  uid: string, cfg: AppConfig, questions: Question[], marks: Record<string, Mark>,
+  attempt: Omit<Attempt, 'id' | 'day'>, set?: QuizSet, nextCount?: number,
 ) {
+  // 覚えたかどうか（苦手リストなど）は ○ だけを正解として扱う（△は不正解）
+  const results: Record<string, boolean> = Object.fromEntries(Object.entries(marks).map(([k, m]) => [k, isRemembered(m)]));
+  const askedAt = Date.now();
   const today = todayJST();
   const batch = writeBatch(db);
   const becameWeak = new Set<string>();
@@ -212,7 +218,7 @@ export async function saveResult(
     if (st.superWeak && !q.superWeak) result.becameSuperWeak += 1;
     if (!st.weak && q.weak) result.leftWeak += 1;
     weakNow.set(q.id, st.weak);
-    batch.update(doc(qCol(uid), q.id), { ...st });
+    batch.update(doc(qCol(uid), q.id), { ...st, lastMark: marks[q.id], lastAskedAt: askedAt });
   }
   if (set && sched) {
     const { finished, final, keepOut, ...rest } = sched;
@@ -221,6 +227,7 @@ export async function saveResult(
     const activeCount = all.filter((q) => !(weakNow.get(q.id) ?? q.weak)).length;
     batch.update(doc(setsCol(uid), set.id), {
       ...rest, lastScore: attempt.score, lastDoneDay: today, reviewCount: increment(1), notifyCount: 0, activeCount,
+      ...(nextCount ? { nextCount } : {}),
       ...(sched.graduated ? { graduatedAt: today } : {}),
       ...(sched.finalFailed ? { finalFailedAt: today } : {}),
     });

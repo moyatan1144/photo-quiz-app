@@ -68,6 +68,8 @@ export interface QuizSet {
   cycleStart?: string;
   /** 日頃用：前回が70%以上だったか（2回続けて70%以上なら最終チェックまで出さない） */
   lastPass?: boolean;
+  /** 次回の出題数（満点が続くと減る。無ければ全部） */
+  nextCount?: number;
   /** 日頃用：最終チェックで70%未満だった（書き出し・苦手リストへ。復習からは外れる） */
   finalFailed?: boolean;
   finalFailedAt?: string;
@@ -93,7 +95,17 @@ export interface Question {
   weakMiss?: number;
   /** 超苦手：アプリでは覚えられないと判断 → ノートで暗記（アプリの出題から外す） */
   superWeak?: boolean;
+  /** 4択のまちがい選択肢（AIが作る。無ければほかの問題の答えで補う） */
+  choices?: string[];
+  /** 写真の中の小単元（セクション）名 */
+  section?: string;
+  /** 前回の採点（○=o・△=t・×=x）と出した時刻。出題数を減らすときの優先順に使う */
+  lastMark?: Mark;
+  lastAskedAt?: number;
 }
+
+/** 採点：○=o（6秒以内に正解）／△=t（正解・6秒以上）／×=x（不正解） */
+export type Mark = 'o' | 't' | 'x';
 
 export type TestType = 'review' | 'weekly' | 'weak';
 
@@ -105,7 +117,11 @@ export interface Attempt {
   correct: number;
   score: number;
   durationSec: number;
-  timeAttack: boolean;
+  /** 以前のタイムアタック（今は使わない） */
+  timeAttack?: boolean;
+  /** ○・△・× の数と点数（△=0.5点）。score = points / total */
+  marks?: { o: number; t: number; x: number };
+  points?: number;
   aborted: boolean;
   startedAt: number;
   finishedAt: number;

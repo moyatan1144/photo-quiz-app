@@ -9,16 +9,56 @@ import { MODES, allowedModesOf, clampTestDay, cycleOf, pretestPlan, PRETEST_CHOI
 import { nextEvent } from '../shared/levels.js';
 import type { SetMode } from '../lib/types';
 
-interface Item { question: string; answer: string; checked: boolean; missed?: boolean }
+interface Item { question: string; answer: string; choices?: string[]; missed?: boolean }
+interface Sec { title: string; items: Item[]; checked: boolean }
 
 const SUBJECTS = ['国語', '数学', '英語', '理科', '社会', 'その他'];
+const MAX_PHOTOS = 6;
+
+/** 写真を選ぶ欄（カメラで撮る・アルバムから何枚でも） */
+function PhotoPicker({ label, note, photos, setPhotos }: { label: string; note: string; photos: string[]; setPhotos: (p: string[]) => void }) {
+  const camRef = useRef<HTMLInputElement>(null);
+  const pickRef = useRef<HTMLInputElement>(null);
+  async function add(files: FileList | null) {
+    if (!files?.length) return;
+    // AI が小さい文字も読めるように少し大きめで送る（保存用は別に小さくする）
+    const imgs = await Promise.all([...files].slice(0, MAX_PHOTOS - photos.length).map((f) => compressImage(f, 1600, 0.8)));
+    setPhotos([...photos, ...imgs]);
+  }
+  return (
+    <section className="card stack">
+      <h2>{label}（{photos.length}枚）</h2>
+      <p className="small muted">{note}</p>
+      {photos.length > 0 && (
+        <div className="thumbs">
+          {photos.map((p, i) => (
+            <div key={i} className="thumb">
+              <img src={p} alt={`${label} ${i + 1}`} />
+              <button aria-label="削除" onClick={() => setPhotos(photos.filter((_, j) => j !== i))}>✕</button>
+            </div>
+          ))}
+        </div>
+      )}
+      <input ref={camRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { add(e.target.files); e.target.value = ''; }} />
+      <input ref={pickRef} type="file" accept="image/*" multiple hidden onChange={(e) => { add(e.target.files); e.target.value = ''; }} />
+      {photos.length < MAX_PHOTOS && (
+        <div className="row">
+          <button className="btn grow" onClick={() => camRef.current?.click()}>📷 撮る</button>
+          <button className="btn grow" onClick={() => pickRef.current?.click()}>🖼 写真を選ぶ</button>
+        </div>
+      )}
+    </section>
+  );
+}
 
 export default function Capture() {
   const { user, config } = useAuth();
   const nav = useNavigate();
-  const fileRef = useRef<HTMLInputElement>(null);
-  const [image, setImage] = useState<string>('');
-  const [items, setItems] = useState<Item[]>([]);
+  const [problems, setProblems] = useState<string[]>([]);
+  const [answers, setAnswers] = useState<string[]>([]);
+  const [sections, setSections] = useState<Sec[] | null>(null);
+  const [blank, setBlank] = useState(0);
+  const [manual, setManual] = useState<Item[]>([]);
   const [subject, setSubject] = useState('');
   const [title, setTitle] = useState('');
   const [status, setStatus] = useState<'idle' | 'reading' | 'saving'>('idle');
@@ -37,46 +77,59 @@ export default function Capture() {
     });
   }, [user]);
 
-  async function onFile(f?: File) {
-    if (!f) return;
+  async function read() {
+    if (!problems.length) return;
     setMsg('');
-    // AI が小さい文字も読めるように少し大きめで送る（保存用は別に小さくする）
-    const img = await compressImage(f, 1600, 0.8);
-    setImage(img);
-    setTitle(`${todayJST().slice(5).replace('-', '/')} の問題`);
+    const date = todayJST().slice(5).replace('-', '/');
     if (!aiAvailable) {
-      setItems([{ question: '', answer: '', checked: true }]);
+      setSections([]);
+      setManual([{ question: '', answer: '' }]);
+      setTitle(`${date} の問題`);
       return;
     }
     setStatus('reading');
     try {
-      const r = await extractCandidates(img);
+      const r = await extractCandidates(problems, answers);
       if (r.subject) setSubject(r.subject);
-      // 間違えていた問題を先頭に
-      setItems([...r.items].sort((a, b) => Number(!!b.missed) - Number(!!a.missed)).map((i) => ({ ...i, checked: true })));
-      if (r.items.length === 0) setMsg('問題を読み取れませんでした。手入力で追加できます。');
+      setSections(r.sections.map((s) => ({ ...s, checked: true })));
+      setBlank(r.blank);
+      setTitle(`${date} ${r.sections.slice(0, 2).map((s) => s.title).join('・')}${r.sections.length > 2 ? ' ほか' : ''}`.trim());
+      if (r.sections.length === 0) { setMsg('問題を読み取れませんでした。手入力で追加できます。'); setManual([{ question: '', answer: '' }]); }
     } catch (e: any) {
       setMsg(e.message);
-      setItems([{ question: '', answer: '', checked: true }]);
+      setSections([]);
+      setManual([{ question: '', answer: '' }]);
+      setTitle(`${date} の問題`);
     } finally {
       setStatus('idle');
     }
   }
 
-  const update = (i: number, patch: Partial<Item>) => setItems(items.map((it, j) => (j === i ? { ...it, ...patch } : it)));
-  const selected = items.filter((i) => i.checked && i.question.trim() && i.answer.trim());
+  const toggle = (i: number) => sections && setSections(sections.map((s, j) => (j === i ? { ...s, checked: !s.checked } : s)));
+  const updateManual = (i: number, patch: Partial<Item>) => setManual(manual.map((it, j) => (j === i ? { ...it, ...patch } : it)));
+  const fromSections = (sections ?? []).filter((s) => s.checked).flatMap((s) => s.items.filter((i) => i.question.trim() && i.answer.trim()).map((i) => ({ ...i, section: s.title })));
+  const fromManual = manual.filter((i) => i.question.trim() && i.answer.trim());
+  const selected = [...fromSections, ...fromManual];
+  const total = (sections ?? []).reduce((n, s) => n + s.items.length, 0);
+  const guessed = fromSections.filter((i) => i.answer.includes('(推定)')).length;
+
+  function reset() {
+    setProblems([]); setAnswers([]); setSections(null); setManual([]); setBlank(0); setMsg('');
+  }
 
   async function save() {
     if (!user || selected.length === 0) return;
     setStatus('saving');
     try {
-      // 保存用はさらに小さく（Firestore 1MB制限）
-      const blob = await (await fetch(image)).blob();
+      // 保存用は1枚目の問題の写真をさらに小さく（Firestore 1MB制限）
+      const blob = await (await fetch(problems[0])).blob();
       const thumb = await compressImage(blob, 900, 0.6);
       const newId = await createSet(user.uid, config, {
         title: title || '無題', subject: subject || 'その他', image: thumb, mode,
         ...(mode === 'pretest' ? { testDay: clampTestDay(today, testDay) } : {}),
-        items: selected.map(({ question, answer }) => ({ question: question.trim(), answer: answer.trim() })),
+        items: selected.map(({ question, answer, choices, section }: Item & { section?: string }) => ({
+          question: question.trim(), answer: answer.trim(), ...(choices?.length ? { choices } : {}), ...(section ? { section } : {}),
+        })),
       });
       alert(mode === 'pretest'
         ? `${selected.length}問を「テスト前用」で登録しました。まず今日1回目のテストをしよう。${clampTestDay(today, testDay).slice(5).replace('-', '/')} が最終チェックで、そのあとは消えます。`
@@ -92,22 +145,25 @@ export default function Capture() {
 
   return (
     <div className="stack">
-      <h1>問題を撮影</h1>
-      <input ref={fileRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => onFile(e.target.files?.[0])} />
-      {!image ? (
+      <h1>問題を登録</h1>
+      {sections === null ? (
         <>
-          <button className="btn primary big" onClick={() => fileRef.current?.click()}>📷 カメラで撮る / 写真を選ぶ</button>
           <p className="muted small">
-            {aiAvailable ? '解いた問題を撮ると、AIが読み取って一問一答の候補を作ります。赤ペンで直した正しい答えを使い、間違えた問題には印がつきます。問題化したいものを選んでください。'
+            {aiAvailable ? '解いた問題の写真と、答え（解答・模範解答）の写真を入れてください。AIが小単元ごとに4択の問題を作ります。解答欄が空欄の問題は作りません。'
               : 'AI読み取りがまだ設定されていません（先生に伝えてください）。写真を見ながら問題と答えを入力できます。'}
           </p>
+          <PhotoPicker label="問題の写真" note="解いた問題集・プリント・ノートなど。何枚でも（6枚まで）" photos={problems} setPhotos={setProblems} />
+          <PhotoPicker label="解答の写真" note="答えのページ・模範解答。何枚でも（6枚まで）。無いときは赤ペンの訂正などから作ります" photos={answers} setPhotos={setAnswers} />
+          {status === 'reading' ? <p className="card center">AIが問題を作っています…（写真が多いと1分ほどかかります）</p> : (
+            <button className="btn primary big" disabled={!problems.length} onClick={read}>
+              {aiAvailable ? 'AIで問題を作る' : '入力に進む'}
+            </button>
+          )}
+          {msg && <p className="error">{msg}</p>}
         </>
       ) : (
         <>
-          <img src={image} className="preview" alt="撮影した問題" />
-          <button className="link" onClick={() => { setImage(''); setItems([]); fileRef.current?.click(); }}>撮り直す</button>
-
-          {status === 'reading' && <p className="card center">AIが問題を読み取り中…</p>}
+          <button className="link" onClick={reset}>写真を選び直す</button>
           {msg && <p className="error">{msg}</p>}
 
           {status !== 'reading' && (
@@ -147,25 +203,39 @@ export default function Capture() {
                 <datalist id="subjects">{SUBJECTS.map((s) => <option key={s} value={s} />)}</datalist>
               </label>
 
-              <div className="row between">
-                <h2>問題を選ぶ（{selected.length}/{items.length}）</h2>
-                <button className="link small" onClick={() => setItems(items.map((i) => ({ ...i, checked: !items.every((x) => x.checked) })))}>全選択/解除</button>
-              </div>
-              {items.some((i) => i.missed) && (
-                <button className="link small" onClick={() => setItems(items.map((i) => ({ ...i, checked: !!i.missed })))}>
-                  ✗ 間違えた問題だけ選ぶ（{items.filter((i) => i.missed).length}問）
-                </button>
+              {sections.length > 0 && (
+                <>
+                  <h2>登録するまとまり（{selected.length}/{total + fromManual.length}問）</h2>
+                  {blank > 0 && <p className="small muted">解答欄が空欄だった {blank}問 は作っていません。</p>}
+                  {sections.map((s, i) => {
+                    const missed = s.items.filter((x) => x.missed).length;
+                    return (
+                      <div key={i} className={`card section-pick ${s.checked ? '' : 'off'}`}>
+                        <label className="row">
+                          <input type="checkbox" checked={s.checked} onChange={() => toggle(i)} />
+                          <b className="grow">{s.title}</b>
+                          <span className="small">{s.items.length}問{missed > 0 && <span className="tag miss">✗{missed}</span>}</span>
+                        </label>
+                        <details>
+                          <summary className="small muted">中身を見る</summary>
+                          <ol className="qlist small">
+                            {s.items.map((it, k) => <li key={k}>{it.missed && <span className="tag miss">✗</span>} {it.question}<br /><span className="answer">{it.answer}</span></li>)}
+                          </ol>
+                        </details>
+                      </div>
+                    );
+                  })}
+                  {guessed > 0 && <p className="small error">答えが写真に無く、AIが推定した問題が {guessed}問 あります（「(推定)」つき）。</p>}
+                </>
               )}
-              {items.map((it, i) => (
-                <div key={i} className={`card qedit ${it.checked ? '' : 'off'}`}>
-                  <label className="row"><input type="checkbox" checked={it.checked} onChange={(e) => update(i, { checked: e.target.checked })} /> 問題化する
-                    {it.missed && <span className="tag miss">✗ 間違えた</span>}</label>
-                  <textarea placeholder="問題" value={it.question} onChange={(e) => update(i, { question: e.target.value })} rows={2} />
-                  <input placeholder="答え（別解は / で区切る）" value={it.answer} onChange={(e) => update(i, { answer: e.target.value })} />
-                  {it.answer.includes('(推定)') && <p className="small error">AIが推定した答えです。確認してください。</p>}
+              {manual.map((it, i) => (
+                <div key={i} className="card qedit">
+                  <textarea placeholder="問題" value={it.question} onChange={(e) => updateManual(i, { question: e.target.value })} rows={2} />
+                  <input placeholder="答え（別解は / で区切る）" value={it.answer} onChange={(e) => updateManual(i, { answer: e.target.value })} />
                 </div>
               ))}
-              <button className="btn" onClick={() => setItems([...items, { question: '', answer: '', checked: true }])}>＋ 手で問題を追加</button>
+              <button className="btn" onClick={() => setManual([...manual, { question: '', answer: '' }])}>＋ 手で問題を追加</button>
+              <p className="small muted">4択のまちがいの選択肢は、AIが作ったもの（無ければ同じテストのほかの答え）を使います。</p>
               <button className="btn primary" disabled={selected.length === 0 || status === 'saving'} onClick={save}>
                 {status === 'saving' ? '保存中…' : `${selected.length}問を登録する`}
               </button>

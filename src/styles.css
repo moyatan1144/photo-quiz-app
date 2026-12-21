@@ -181,3 +181,34 @@ table.habit th, table.habit td { padding: 0.35rem 0.2rem; border-bottom: 1px sol
 .code-row { border-top: 1px solid #e2e8f0; padding-top: 0.6rem; }
 .code-row:first-of-type { border-top: 0; padding-top: 0; }
 .code-big { font-size: 1.8rem; font-weight: 800; letter-spacing: 0.15em; text-align: center; margin: 0.2rem 0; }
+
+/* 4択テスト */
+.test-q { flex: 0 1 auto; min-height: 7rem; }
+.choices { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
+.choice { min-height: 4.2rem; padding: .7rem .5rem; font-size: 1.1rem; font-weight: 600; background: #fff; border: 2px solid var(--line); border-radius: 14px; color: var(--text); line-height: 1.35; word-break: break-word; }
+.choice:active:not(:disabled) { background: #eff6ff; border-color: var(--primary); }
+.choice.right { background: #f0fdf4; border-color: var(--ok); color: var(--ok); }
+.choice.wrong { background: #fef2f2; border-color: var(--ng); color: var(--ng); }
+.choice.dim { opacity: .45; }
+.test-a.slow { color: #b45309; border-color: #fde68a; }
+.qtimer { height: 6px; background: #e5e7eb; border-radius: 3px; overflow: hidden; }
+.qtimer > div { height: 100%; background: var(--ok); transition: width .25s linear; }
+.qtimer.over > div { background: #f59e0b; }
+.grading table { width: 100%; border-collapse: collapse; }
+.grading td { padding: .35rem .25rem; border-bottom: 1px solid var(--line); }
+.grading td:last-child { text-align: right; font-weight: 700; }
+.mark { display: inline-block; min-width: 1.6em; text-align: center; font-weight: 800; }
+.m-○ { color: var(--ok); }
+.m-△ { color: #d97706; }
+.m-× { color: var(--ng); }
+.mark-counts { display: flex; justify-content: center; gap: 1.6rem; font-size: 1.5rem; }
+.mark-counts > div { display: flex; align-items: center; gap: .35rem; }
+
+/* 問題の登録：写真・まとまり */
+.thumbs { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; }
+.thumb { position: relative; aspect-ratio: 3 / 4; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); background: #fff; }
+.thumb img { width: 100%; height: 100%; object-fit: cover; }
+.thumb button { position: absolute; top: 4px; right: 4px; width: 28px; height: 28px; border-radius: 50%; border: none; background: rgba(0,0,0,.55); color: #fff; font-size: .9rem; }
+.section-pick.off { opacity: .5; }
+.section-pick details { margin-top: .35rem; }
+.section-pick .qlist { margin: .4rem 0 0; }

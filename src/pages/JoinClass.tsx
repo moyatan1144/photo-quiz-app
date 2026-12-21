@@ -39,9 +39,11 @@ export default function JoinClass() {
       await joinWithCode(fbUser.uid, fbUser.email ?? '', name, code, ENTRY_ROLES[ENTRY]);
       await reload();
     } catch (err: any) {
-      setMsg(err?.message === 'code' || err?.code === 'permission-denied'
+      setMsg(err?.message === 'code'
         ? ENTRY === 'student' ? 'コードが違います。先生に確認してください。' : 'コードが違います。教室用・講師用のコードか確認してください。'
-        : '登録できませんでした: ' + (err?.message ?? err));
+        : err?.code === 'timeout'
+          ? 'コードは正しいのですが、時間内に登録できませんでした。電波の良いところで、ページを読み込み直してからもう一度お試しください。'
+          : `コードは正しいのですが、登録できませんでした（${err?.code ?? err?.message ?? err}）。ページを読み込み直してからもう一度お試しください。続くときはこの文を先生に伝えてください。`);
     } finally {
       setBusy(false);
     }

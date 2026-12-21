@@ -67,7 +67,13 @@ export async function joinWithCode(
     notifyHours: found.role === 'student' ? DEFAULT_CONFIG.defaultNotifyHours : [], fcmTokens: [], installed: false,
     createdAt: Date.now(), lastActiveAt: Date.now(),
   };
-  await setDoc(doc(db, 'users', uid), u);
+  // コードは正しいが保存できないとき（古い画面のまま・電波など）はコード違いと区別する
+  const timeout = new Promise<never>((_, ng) => setTimeout(() => ng(Object.assign(new Error('timeout'), { code: 'timeout' })), 15000));
+  try {
+    await Promise.race([setDoc(doc(db, 'users', uid), u), timeout]);
+  } catch (e: any) {
+    throw Object.assign(new Error('save'), { code: e?.code ?? 'unknown', detail: e?.message });
+  }
   return u;
 }
 

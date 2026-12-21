@@ -1,0 +1,23 @@
+name: AI読み取りキーの確認（読むだけ）
+on:
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - env:
+          KEY: ${{ secrets.GEMINI_API_KEY }}
+          MODEL: gemini-2.5-flash
+        run: |
+          if [ -z "$KEY" ]; then echo "::error::GEMINI_API_KEY が登録されていません"; exit 1; fi
+          H=(-H "Content-Type: application/json" -H "x-goog-api-key: $KEY" -H "Referer: https://question-1answer.web.app/")
+          echo "== 使えるモデル（flash のみ）=="
+          curl -s "${H[@]}" "https://generativelanguage.googleapis.com/v1beta/models?pageSize=200" \
+            | grep -o '"name": "models/[^"]*flash[^"]*"' | sed 's/.*models\///; s/"$//' | sort | head -20
+          echo "== $MODEL で短い問い合わせ =="
+          curl -s -w '\nHTTP %{http_code}\n' "${H[@]}" \
+            "https://generativelanguage.googleapis.com/v1beta/models/$MODEL:generateContent" \
+            -d '{"contents":[{"parts":[{"text":"「徳川家康」とだけ答えて"}]}]}' \
+            | grep -E '"text"|"message"|"status"|HTTP'

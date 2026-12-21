@@ -58,6 +58,9 @@ Authentication → Sign-in method で **メール/パスワード** と **Google
 2. https://console.cloud.google.com/apis/credentials でそのキーを開き、
    「アプリケーションの制限」→ ウェブサイト → `https://<プロジェクトID>.web.app/*` と `https://<プロジェクトID>.firebaseapp.com/*`
 
+3. 動くかの確認：GitHub の Actions →「AI読み取りの確認（読むだけ）」→ Run workflow。見本写真の読み取り結果がログに出る
+   - モデルは `src/shared/ai.js` の `DEFAULT_MODEL`（Google が古いモデルを終了したらここを変える）
+
 ### 強度のAI判断（任意）
 3. もう1つキーを作り（制限はかけない）、GitHub Secrets `GEMINI_SERVER_API_KEY` に登録
    → 毎日0時ごろの集計で AI が暗記の強度を判断（無ければルールで判断）

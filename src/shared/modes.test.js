@@ -36,17 +36,16 @@ describe('モード別の復習サイクル', () => {
   it('日頃用：古いセット（cycleStart なし）はその日から新しいサイクル', () => {
     expect(scheduleAfter({ mode: 'daily', stage: 4 }, 1, t, I, 0.7)).toMatchObject({ cycleStart: t, nextDue: '2026-12-21', graduated: false });
   });
-  it('受験用：覚えても終わらず30日ごとに回し続ける', () => {
-    expect(scheduleAfter({ mode: 'exam', stage: 4 }, 1, t, I, 0.7)).toEqual({ stage: 4, nextDue: '2027-01-13', graduated: false });
-  });
-  it('不合格は翌日', () => {
+  it('受験用の古いセット（cycleStart なし）もその日から新しいサイクル', () => {
+    expect(scheduleAfter({ mode: 'exam', stage: 4 }, 1, t, I, 0.7)).toMatchObject({ cycleStart: t, nextDue: '2026-12-21', monthly: false, graduated: false });
     expect(scheduleAfter({ mode: 'exam', stage: 4 }, 0.5, t, I, 0.7).nextDue).toBe('2026-12-15');
   });
   it('テスト前用の作成：作成した日に1回目', () => {
     expect(initialFor('pretest', t, I, '2026-12-21')).toMatchObject({ nextDue: t, cycleStart: t });
   });
-  it('期間は1日〜2週間', () => {
-    expect(clampTestDay(t, '2026-12-14')).toBe('2026-12-15');
+  it('期間は当日〜2週間', () => {
+    expect(clampTestDay(t, '2026-12-13')).toBe('2026-12-14');
+    expect(clampTestDay(t, '2026-12-14')).toBe('2026-12-14');
     expect(clampTestDay(t, '2027-01-30')).toBe('2026-12-28');
   });
   it('テスト日が過ぎたら消える・覚えたものは出ない', () => {
@@ -144,5 +143,54 @@ describe('テスト前用：○日で覚える', () => {
   it('期日の最終チェックで未満なら書き出しだけ（苦手リストには入れない）', () => {
     const r = scheduleAfter({ mode: 'pretest', cycleStart: start, testDay: '2026-12-08' }, 0.5, '2026-12-08', I, 0.7);
     expect(r).toMatchObject({ final: 'fail', finalFailed: true, keepOut: true });
+  });
+});
+
+import { scheduleExam, MONTHLY_GAP } from './modes.js';
+describe('受験用：3週間のサイクル → 月1回', () => {
+  const start = '2026-12-01';
+  const C = {};
+  it('作成した日に1回目', () => {
+    expect(initialFor('exam', start, I)).toMatchObject({ nextDue: start, cycleStart: start, monthly: false });
+  });
+  it('サイクルの途中は日頃用と同じ', () => {
+    expect(scheduleExam({ mode: 'exam', cycleStart: start }, 0.8, start, C)).toMatchObject({ nextDue: '2026-12-08', monthly: false });
+    expect(scheduleExam({ mode: 'exam', cycleStart: start }, 0.5, start, C)).toMatchObject({ nextDue: '2026-12-02' });
+  });
+  it('最終チェック合格 → 30日後から月1回', () => {
+    const r = scheduleExam({ mode: 'exam', cycleStart: start }, 0.8, '2026-12-20', C);
+    expect(r).toMatchObject({ monthly: true, nextDue: '2027-01-19', monthlyCount: 0 });
+    expect(MONTHLY_GAP).toBe(30);
+  });
+  it('月1回で合格 → また30日後、不合格 → 新しいサイクル（翌日から）', () => {
+    expect(scheduleExam({ mode: 'exam', monthly: true, monthlyCount: 1 }, 0.9, '2027-01-19', C)).toMatchObject({ monthly: true, nextDue: '2027-02-18', monthlyCount: 2 });
+    expect(scheduleExam({ mode: 'exam', monthly: true }, 0.5, '2027-01-19', C)).toMatchObject({ monthly: false, cycleStart: '2027-01-19', nextDue: '2027-01-20' });
+  });
+  it('最終チェック不合格 → 通知（cycleFailed）して新しいサイクル。セットは続く', () => {
+    const r = scheduleAfter({ mode: 'exam', cycleStart: start }, 0.5, '2026-12-20', I, 0.7);
+    expect(r).toMatchObject({ cycleFailed: true, monthly: false, cycleStart: '2026-12-20', nextDue: '2026-12-21', graduated: false });
+    expect(r.finalFailed).toBeUndefined();
+  });
+  it('覚えて消した（retired）ものは出ない', () => {
+    expect(isActive({ mode: 'exam', retired: true }, start)).toBe(false);
+  });
+});
+
+import { SAME_DAY_GAP_MIN } from './modes.js';
+describe('テスト前用：当日（1日で覚える）', () => {
+  const d = '2026-12-10';
+  const set = { mode: 'pretest', cycleStart: d, testDay: d };
+  const now = Date.parse('2026-12-10T10:00:00+09:00');
+  it('1・2回目は時間をあけてもう一度（同じ日）', () => {
+    const r = scheduleAfter({ ...set, stage: 0 }, 0.9, d, I, 0.7, {}, now);
+    expect(r).toMatchObject({ stage: 1, nextDue: d, nextAt: now + SAME_DAY_GAP_MIN * 60e3 });
+    expect(r.final).toBeUndefined();
+  });
+  it('3回目で70%以上なら覚えた', () => {
+    expect(scheduleAfter({ ...set, stage: 2 }, 0.8, d, I, 0.7, {}, now)).toMatchObject({ final: 'pass', graduated: true });
+  });
+  it('3回目が未満なら続ける。5回目も未満なら書き出し', () => {
+    expect(scheduleAfter({ ...set, stage: 2 }, 0.5, d, I, 0.7, {}, now).final).toBeUndefined();
+    expect(scheduleAfter({ ...set, stage: 4 }, 0.5, d, I, 0.7, {}, now)).toMatchObject({ final: 'fail', finalFailed: true, keepOut: true });
   });
 });

@@ -80,3 +80,26 @@ for (const u of users.docs) {
   console.log(`- ${user.displayName}: 対象${target.length}セット 通知${messages.length}件`);
 }
 console.log(`完了：生徒${users.size}人 / 通知${notified}人`);
+
+// ---- 覚えられないままサイクルが終わった（final_failed）→ 教室・管理者へ通知 ----
+// アプリがテストの保存時に adminAlerts に書く（pushed: false）。ここでまとめて送って pushed: true にする
+const failed = (await db.collection('adminAlerts').where('kind', '==', 'final_failed').where('pushed', '==', false).get()).docs;
+if (failed.length) {
+  const list = failed.map((d) => ({ ref: d.ref, ...d.data() }));
+  const admins = (await db.collection('users').where('role', 'in', ['admin', 'owner']).get()).docs;
+  for (const ad of admins) {
+    const me = ad.data();
+    const isOwner = me.role === 'owner' || !me.classroomId;
+    const mine = isOwner ? list : list.filter((a) => a.classroomId === me.classroomId);
+    if (!mine.length || !me.fcmTokens?.length) continue;
+    const body = mine.slice(0, 4).map((a) => `${a.name}「${a.setTitle}」${a.score}%`).join('、') + (mine.length > 4 ? ` ほか${mine.length - 4}件` : '');
+    const r = await push(me.fcmTokens, { title: `覚えきれずにサイクル終了 ${mine.length}件`, body, url: isOwner ? '/owner' : '/classroom', tag: 'final_failed' });
+    if (r.invalid.length && !DRY) await ad.ref.update({ fcmTokens: FieldValue.arrayRemove(...r.invalid) });
+  }
+  if (!DRY) {
+    const batch = db.batch();
+    for (const a of list) batch.update(a.ref, { pushed: true });
+    await batch.commit();
+  }
+  console.log(`サイクル終了の通知：${failed.length}件`);
+}

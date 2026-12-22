@@ -3,8 +3,10 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../auth';
 import { getSet, heartbeat, listQuestions, recordAbort, reportAbortToAdmin, saveResult, setPresence } from '../lib/db';
 import { formatDuration, todayJST } from '../lib/date';
-import { cycleOf, dailyFinalDay } from '../shared/modes.js';
-import { GRADING, SLOW_SEC, grade, isChoiceCorrect, isFinalCheck, makeChoices, nextCount, pickQuestions, tally } from '../shared/quiz.js';
+import { SAME_DAY_GAP_MIN, SAME_DAY_ROUNDS, cycleOf, dailyFinalDay } from '../shared/modes.js';
+
+const hhmm = (t: number) => new Date(t).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Tokyo' });
+import { GRADING, SLOW_SEC, choiceCount, grade, isChoiceCorrect, isFinalCheck, makeChoices, nextCount, pickQuestions, tally } from '../shared/quiz.js';
 import type { Mark, Question, QuizSet, TestType } from '../lib/types';
 
 type Phase = 'loading' | 'intro' | 'running' | 'done' | 'aborted' | 'empty';
@@ -33,7 +35,7 @@ export default function Test() {
   const qStartRef = useRef(0);
   const [startedAt, setStartedAt] = useState(0);
   const [now, setNow] = useState(Date.now());
-  const [finalScore, setFinalScore] = useState<{ score: number; sec: number; nextCount?: number; nextDue?: string; becameWeak?: number; graduated?: boolean; finalFailed?: boolean; becameSuperWeak?: number; leftWeak?: number } | null>(null);
+  const [finalScore, setFinalScore] = useState<{ score: number; sec: number; nextCount?: number; nextDue?: string; fresh?: QuizSet | null; becameWeak?: number; graduated?: boolean; finalFailed?: boolean; becameSuperWeak?: number; leftWeak?: number } | null>(null);
   const [saving, setSaving] = useState(false);
 
   const subject = sp.get('subject') ?? 'all';
@@ -42,7 +44,11 @@ export default function Test() {
   const today = todayJST();
   /** 最終チェックの日は全部出す。ふだんは前回の結果で決めた数（満点が続くと減る） */
   const finalCheck = type === 'review' && isFinalCheck(set, today, config.dailyCycle);
-  const planned = type === 'review' ? (finalCheck ? 0 : set?.nextCount ?? 0) : count;
+  const monthlyCheck = type === 'review' && !!set?.monthly;
+  /** ホームで今日の量を30分（受験用は60分）に収めたときは ?count= で減らした数が来る */
+  const planned = type === 'review' ? (finalCheck || monthlyCheck ? 0 : count || set?.nextCount || 0) : count;
+  /** 選択肢の数：ふだん4択・最終チェック6択・受験用の月1回8択（まとめ・苦手は4択） */
+  const nChoices = type === 'review' ? choiceCount(set, today, config.dailyCycle) : 4;
 
   // ---- 出題の準備 ----
   useEffect(() => {
@@ -71,7 +77,7 @@ export default function Test() {
   }, [pool, planned]);
 
   // 4択の選択肢（問題ごとに1回だけ混ぜる）
-  const choices = useMemo(() => (qs[idx] ? makeChoices(qs[idx], others.length ? others : pool) : []), [qs, idx, others, pool]);
+  const choices = useMemo(() => (qs[idx] ? makeChoices(qs[idx], others.length ? others : pool, Math.random, nChoices) : []), [qs, idx, others, pool, nChoices]);
 
   useEffect(() => { if (phase === 'intro') prepare(); }, [phase, prepare]);
 
@@ -138,9 +144,9 @@ export default function Test() {
         type, setId, total: qs.length, correct: t.o, score, durationSec: sec, aborted: false,
         marks: { o: t.o, t: t.t, x: t.x }, points: t.points,
         startedAt, finishedAt: Date.now(),
-      }, set ?? undefined, nc);
+      }, set ?? undefined, nc, { name: user.displayName, classroomId: user.classroomId ?? '' });
       const fresh = set ? await getSet(user.uid, set.id) : null;
-      setFinalScore({ score, sec, nextCount: nc, nextDue: fresh?.nextDue, becameWeak: r.becameWeak, graduated: r.graduated, finalFailed: r.finalFailed, becameSuperWeak: r.becameSuperWeak, leftWeak: r.leftWeak });
+      setFinalScore({ score, sec, nextCount: nc, nextDue: fresh?.nextDue, fresh, becameWeak: r.becameWeak, graduated: r.graduated, finalFailed: r.finalFailed, becameSuperWeak: r.becameSuperWeak, leftWeak: r.leftWeak });
     } finally {
       setSaving(false);
       setPresence(user.uid, { name: user.displayName, status: 'idle', classroomId: user.classroomId ?? '' }).catch(() => {});
@@ -202,13 +208,14 @@ export default function Test() {
         <h1>{label}</h1>
         <p className="big-num">{qs.length}<small>問</small></p>
         {type === 'review' && qs.length < pool.length && <p className="center small muted">全{pool.length}問から（前回の結果で数を調整しています）</p>}
-        {finalCheck && <p className="center small"><b>最終チェック</b>：全部の問題を出します</p>}
+        {finalCheck && <p className="center small"><b>最終チェック</b>：全部の問題を出します（{nChoices}択）</p>}
+        {monthlyCheck && <p className="center small"><b>月1回の確認</b>：全部の問題を<b>8択</b>で出します</p>}
         <div className="notice">
           <b>🔒 1回のテストは集中して解こう</b>
           <p>テスト中に画面を移動する（ホームに戻る・他のアプリを開く・戻るボタン）と、<b>最初からやり直し</b>になっちゃうよ。</p>
         </div>
         <div className="card stack grading">
-          <b>4択・採点のしかた</b>
+          <b>{nChoices}択・採点のしかた</b>
           <table>
             <tbody>
               {GRADING.map((g) => <tr key={g.mark}><td className={`mark m-${g.mark}`}>{g.mark}</td><td>{g.label}</td><td>{g.point}点</td></tr>)}
@@ -225,12 +232,14 @@ export default function Test() {
     const t = tally(qs.map((q) => results[q.id] ?? 'x'));
     const notO = qs.filter((q) => results[q.id] !== 'o');
     const pct = Math.round(finalScore.score * 100);
-    // 日頃用は写真のサイクル（合格ライン70%固定）、ほかは強度の合格ライン
-    const isDaily = !!set && (set.mode || 'daily') !== 'exam';
-    const passRate = isDaily ? cycleOf(config.dailyCycle).passRate : config.passRate;
+    // 復習はどのモードも写真のサイクル（合格ライン70%）、まとめ・苦手は強度の合格ライン
+    const passRate = set ? cycleOf(config.dailyCycle).passRate : config.passRate;
     const passed = finalScore.score >= passRate;
-    const finalDay = set && isDaily ? dailyFinalDay({ cycleStart: set.cycleStart || todayJST() }, config.dailyCycle) : null;
+    const mode = set?.mode || 'daily';
+    const sameDay = mode === 'pretest' && !!set?.testDay && set.cycleStart === set.testDay;
     const nd = finalScore.nextDue;
+    const fresh = finalScore.fresh;
+    const finalDay = set && mode !== 'pretest' && !fresh?.monthly ? dailyFinalDay({ cycleStart: fresh?.cycleStart || set.cycleStart || todayJST() }, config.dailyCycle) : null;
     return (
       <div className="test-card stack">
         <h1>結果</h1>
@@ -248,12 +257,24 @@ export default function Test() {
           <p className="center notice">🎉 <b>最終チェック合格！</b> この問題セットは覚えたので終わりです。</p>
         ) : finalScore.finalFailed ? (
           <p className="notice">📝 最終チェックは{Math.round(passRate * 100)}%に届かなかったよ。<b>下の間違えた問題をノートに書き出そう。</b>
-            {set?.mode !== 'pretest' && <>間違えた問題は<b>苦手リスト</b>に入れました。</>}</p>
+            {mode !== 'pretest' && <>間違えた問題は<b>苦手リスト</b>に入れました。</>}
+            {mode === 'exam' && <>この問題セットは<b>もう一度3週間のサイクル</b>で回します。</>}
+            <br /><span className="small muted">先生にも知らせました。</span></p>
+        ) : set && nd && fresh?.monthly ? (
+          <p className="center notice">🏅 {set.monthly ? '月1回の確認も合格！' : <><b>最終チェック合格！</b> ここからは<b>月1回の確認（8択）</b>になります。</>}
+            <br />次回は <b>{nd.slice(5).replace('-', '/')}</b>
+            <br /><span className="small muted">もう完璧に覚えたら「登録した問題」から消せます。</span></p>
+        ) : set && nd && sameDay ? (
+          <p className="center">
+            {passed ? 'いいね！' : `${Math.round(passRate * 100)}%に届かなかったので、もう一度。`}
+            今日のうちに <b>あと{Math.max(1, SAME_DAY_ROUNDS - (fresh?.stage ?? 0))}回</b>。
+            <br /><span className="small muted">{fresh?.nextAt ? `${hhmm(fresh.nextAt)}ごろ（${SAME_DAY_GAP_MIN}分あけて）` : '少し時間をあけて'}もう一度やろう。</span>
+          </p>
         ) : set && nd && (
           <p className="center">
             {passed ? '合格！' : `${Math.round(passRate * 100)}%に届かなかったので、もう一度。`}
             次回は <b>{nd.slice(5).replace('-', '/')}</b>
-            {isDaily && finalDay && (nd === finalDay ? <>（最終チェック）</> : <><br /><span className="small muted">最終チェック {finalDay.slice(5).replace('-', '/')}</span></>)}
+            {finalDay && (nd === finalDay ? <>（最終チェック）</> : <><br /><span className="small muted">最終チェック {finalDay.slice(5).replace('-', '/')}</span></>)}
           </p>
         )}
         {!!finalScore.becameSuperWeak && (

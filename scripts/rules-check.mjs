@@ -103,6 +103,9 @@ const checks = [
   ['生徒は自分の教室の名前で実施中を書ける', () => assertSucceeds(setDoc(doc(stuA, 'presence/stuA'), { uid: 'stuA', classroomId: 'A', heartbeat: 2 }))],
   ['生徒はほかの教室の名前では書けない', () => assertFails(setDoc(doc(stuA, 'presence/stuA'), { uid: 'stuA', classroomId: 'B', heartbeat: 3 }))],
   ['生徒は自分の教室あてに中断を記録できる', () => assertSucceeds(addDoc(collection(stuA, 'adminAlerts'), { uid: 'stuA', kind: 'aborted', read: false, classroomId: 'A' }))],
+  ['生徒は覚えきれず（final_failed）を記録できる', () => assertSucceeds(addDoc(collection(stuA, 'adminAlerts'), { uid: 'stuA', kind: 'final_failed', read: false, pushed: false, classroomId: 'A', missed: [{ q: 'q', a: 'a' }] }))],
+  ['生徒は通知済み（pushed: true）にはできない', () => assertFails(addDoc(collection(stuA, 'adminAlerts'), { uid: 'stuA', kind: 'final_failed', read: false, pushed: true, classroomId: 'A' }))],
+  ['生徒は要注意（low_score）は作れない', () => assertFails(addDoc(collection(stuA, 'adminAlerts'), { uid: 'stuA', kind: 'low_score', read: false, classroomId: 'A' }))],
   ['生徒はほかの教室あてには記録できない', () => assertFails(addDoc(collection(stuA, 'adminAlerts'), { uid: 'stuA', kind: 'aborted', read: false, classroomId: 'B' }))],
   ['調整値は管理者だけ変えられる', () => assertFails(setDoc(doc(roomA, 'config/app'), { passRate: 0.1 }))],
 ];

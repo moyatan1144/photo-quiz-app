@@ -1,18 +1,21 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../auth';
-import { deleteSet, listQuestions, listSets } from '../lib/db';
+import { deleteSet, listQuestions, listSets, retireSet } from '../lib/db';
 import type { Question, QuizSet } from '../lib/types';
 import { MODES, dailyFinalDay, isActive } from '../shared/modes.js';
 import MemoryBadge from '../components/MemoryBadge';
 import { todayJST } from '../lib/date';
 
 function status(s: QuizSet, today: string, cycle?: object) {
+  if (s.retired) return '覚えたので消した';
   if (s.graduated) return '覚えた（終了）';
   if (s.finalFailed) return '最終チェック終了（書き出し・苦手へ）';
   if (s.archived || (s.mode === 'pretest' && s.testDay && s.testDay < today)) return 'テスト終了';
   if ((s.activeCount ?? 1) <= 0) return '全問 苦手リストへ';
-  const fin = (s.mode || 'daily') === 'daily' ? dailyFinalDay(s, cycle) : s.mode === 'pretest' ? s.testDay ?? null : null;
+  if (s.mode === 'exam' && s.monthly) return `月1回の確認（8択） 次回 ${s.nextDue.slice(5).replace('-', '/')}`;
+  if (s.mode === 'pretest' && s.testDay && s.cycleStart === s.testDay) return `当日で覚える ${(s.stage || 0) + 1}回目`;
+  const fin = (s.mode || 'daily') !== 'pretest' ? dailyFinalDay(s, cycle) : s.mode === 'pretest' ? s.testDay ?? null : null;
   return `次回 ${s.nextDue.slice(5).replace('-', '/')}${fin ? (fin === s.nextDue ? '（最終チェック）' : `・最終 ${fin.slice(5).replace('-', '/')}`) : ''}`;
 }
 
@@ -28,6 +31,12 @@ export default function Sets() {
     if (open === id) return setOpen(null);
     setOpen(id);
     setQs(await listQuestions(user!.uid, { setId: id }));
+  }
+
+  async function retire(s: QuizSet) {
+    if (!confirm(`「${s.title}」は覚えたので、これからは出さないようにしますか？\n（記録は残ります）`)) return;
+    await retireSet(user!.uid, s.id);
+    load();
   }
 
   async function remove(s: QuizSet) {
@@ -59,6 +68,7 @@ export default function Sets() {
               </ol>
               <div className="row">
                 {isActive(s, today) && <Link className="btn" to={`/test/review/${s.id}`}>今すぐ解く</Link>}
+                {s.mode === 'exam' && isActive(s, today) && <button className="btn" onClick={() => retire(s)}>覚えたので消す</button>}
                 <button className="btn danger" onClick={() => remove(s)}>削除</button>
               </div>
             </div>

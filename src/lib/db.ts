@@ -1,6 +1,6 @@
 import {
   collection, doc, getDoc, getDocs, setDoc, updateDoc, addDoc, deleteDoc, query, where, writeBatch,
-  onSnapshot, orderBy, limit, arrayUnion, increment,
+  onSnapshot, orderBy, limit, arrayUnion, increment, deleteField,
 } from 'firebase/firestore';
 import { db } from '../firebase';
 import { AppConfig, DEFAULT_CONFIG } from './config';
@@ -196,6 +196,7 @@ export async function deleteSet(uid: string, setId: string) {
 export async function saveResult(
   uid: string, cfg: AppConfig, questions: Question[], marks: Record<string, Mark>,
   attempt: Omit<Attempt, 'id' | 'day'>, set?: QuizSet, nextCount?: number,
+  who?: { name: string; classroomId?: string },
 ) {
   // 覚えたかどうか（苦手リストなど）は ○ だけを正解として扱う（△は不正解）
   const results: Record<string, boolean> = Object.fromEntries(Object.entries(marks).map(([k, m]) => [k, isRemembered(m)]));
@@ -207,13 +208,13 @@ export async function saveResult(
   const result = { becameWeak: 0, graduated: false, finalFailed: false, becameSuperWeak: 0, leftWeak: 0 };
   const sched = set && attempt.type === 'review'
     ? (scheduleAfter(set, attempt.score, today, cfg.intervals, cfg.passRate, cfg.dailyCycle) as Partial<QuizSet> & {
-        nextDue: string; graduated: boolean; finished?: boolean; final?: string; finalFailed?: boolean; keepOut?: boolean })
+        nextDue: string; graduated: boolean; finished?: boolean; final?: string; finalFailed?: boolean; keepOut?: boolean; cycleFailed?: boolean })
     : null;
   for (const q of questions) {
     if (!(q.id in results)) continue;
     const st = applyAnswer(q, results[q.id], cfg);
-    // 日頃用の最終チェックで70%未満：間違えた問題は苦手リストへ
-    if (sched?.finalFailed && !sched.keepOut && !results[q.id] && !st.weak) { st.weak = true; st.weakMiss = 0; }
+    // 日頃用・受験用の最終チェックで70%未満：間違えた問題は苦手リストへ
+    if (((sched?.finalFailed && !sched.keepOut) || sched?.cycleFailed) && !results[q.id] && !st.weak) { st.weak = true; st.weakMiss = 0; }
     if (st.weak && !q.weak) becameWeak.add(q.id);
     if (st.superWeak && !q.superWeak) result.becameSuperWeak += 1;
     if (!st.weak && q.weak) result.leftWeak += 1;
@@ -221,7 +222,7 @@ export async function saveResult(
     batch.update(doc(qCol(uid), q.id), { ...st, lastMark: marks[q.id], lastAskedAt: askedAt });
   }
   if (set && sched) {
-    const { finished, final, keepOut, ...rest } = sched;
+    const { finished, final, keepOut, cycleFailed, ...rest } = sched;
     // 苦手リストに入った問題は普段の復習から外す
     const all = await listQuestions(uid, { setId: set.id });
     const activeCount = all.filter((q) => !(weakNow.get(q.id) ?? q.weak)).length;
@@ -230,15 +231,31 @@ export async function saveResult(
       ...(nextCount ? { nextCount } : {}),
       ...(sched.graduated ? { graduatedAt: today } : {}),
       ...(sched.finalFailed ? { finalFailedAt: today } : {}),
+      ...(cycleFailed ? { lastCycleFailedAt: today } : {}),
+      ...(rest.nextAt ? {} : { nextAt: deleteField() }),
     });
     result.graduated = !!sched.graduated;
-    result.finalFailed = !!sched.finalFailed;
+    result.finalFailed = !!sched.finalFailed || !!cycleFailed;
+    // 覚えられないままサイクルが終わった → 教室・管理者へ通知（×・△の問題の一覧つき）
+    if (result.finalFailed && who) {
+      const missed = questions.filter((q) => q.id in marks && marks[q.id] !== 'o').slice(0, 50).map((q) => ({ q: q.question, a: q.answer }));
+      batch.set(doc(collection(db, 'adminAlerts')), {
+        uid, name: who.name, day: today, kind: 'final_failed', dueCount: 0, createdAt: Date.now(), read: false, pushed: false,
+        classroomId: who.classroomId ?? '', setTitle: set.title, mode: set.mode || 'daily', score: Math.round(attempt.score * 100), missed,
+      });
+    }
   }
   batch.set(doc(collection(db, 'users', uid, 'attempts')), { ...attempt, day: today });
   await batch.commit();
   await refreshSummary(uid, true);
   result.becameWeak = becameWeak.size;
   return result;
+}
+
+/** 受験用：覚えて不要になったセットを生徒が消す（記録は残す） */
+export async function retireSet(uid: string, setId: string) {
+  await updateDoc(doc(setsCol(uid), setId), { retired: true, retiredAt: todayJST() });
+  await refreshSummary(uid, false);
 }
 
 /** 超苦手（ノートで暗記）→ 覚えたらアプリの苦手リストで確認に戻す */

@@ -3,7 +3,7 @@ import { parseExtracted } from './ocr';
 
 describe('parseExtracted', () => {
   it('セクションごとに読み、空の問題は捨てる', () => {
-    const r = parseExtracted('```json\n{"subject":"社会","blank":2,"sections":[{"title":"江戸幕府","items":[{"question":"江戸幕府を開いたのは？","answer":"徳川家康","choices":["織田信長","豊臣秀吉","足利尊氏","余分"],"missed":true},{"question":""}]},{"title":"空","items":[]}]}\n```');
+    const r = parseExtracted('```json\n{"subject":"社会","blank":2,"sections":[{"title":"江戸幕府","items":[{"question":"江戸幕府を開いたのは？","answer":"徳川家康","choices":["織田信長","豊臣秀吉","足利尊氏"],"missed":true},{"question":""}]},{"title":"空","items":[]}]}\n```');
     expect(r.subject).toBe('社会');
     expect(r.blank).toBe(2);
     expect(r.sections).toHaveLength(1);
@@ -22,5 +22,18 @@ describe('parseExtracted', () => {
   });
   it('JSONでなければ空', () => {
     expect(parseExtracted('no json').sections).toEqual([]);
+  });
+});
+
+describe('英単語・漢字は作らない・選択肢は7つまで', () => {
+  it('kind が english_word / kanji の問題を外して数える', () => {
+    const r = parseExtracted(JSON.stringify({ subject: '国語', sections: [{ title: 'A', items: [
+      { question: '「けんこう」を漢字で', answer: '健康', kind: 'kanji' },
+      { question: 'apple の意味', answer: 'りんご', kind: 'english_word' },
+      { question: '枕草子の作者', answer: '清少納言', kind: 'normal', choices: ['紫式部', '和泉式部', '赤染衛門', '小野小町', '藤原道綱母', '菅原孝標女', '伊勢', '余分'] },
+    ] }] }));
+    expect(r.excluded).toBe(2);
+    expect(r.sections[0].items).toHaveLength(1);
+    expect(r.sections[0].items[0].choices).toHaveLength(7);
   });
 });

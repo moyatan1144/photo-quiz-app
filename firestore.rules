@@ -118,8 +118,10 @@ service cloud.firestore {
       allow update: if (isOwner() || isClassAdmin(resource.data.get('classroomId', '')))
                     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
       allow delete: if isOwner();
+      // 生徒が作れるのは自分の記録だけ：テストの中断、覚えられないままサイクルが終わった（final_failed）
       allow create: if signedIn() && request.resource.data.uid == request.auth.uid
-                    && request.resource.data.kind == 'aborted' && request.resource.data.read == false
+                    && request.resource.data.kind in ['aborted', 'final_failed'] && request.resource.data.read == false
+                    && request.resource.data.get('pushed', false) == false
                     && request.resource.data.get('classroomId', '') == myCid();
     }
   }

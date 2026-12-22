@@ -53,7 +53,11 @@
 
 ## モード（`src/shared/modes.js`）
 - `scheduleDaily`：日頃用。`cycleStart`（作成日）からの日数で決める。不合格→retry [1,3,5,8,12,16] の次、合格→+7日、`lastPass` が続けば最終日、最終日（+19）以降の回答で pass→graduated／fail→finalFailed（間違えた問題は weak）。`DEFAULT_DAILY_CYCLE` を `config/app.dailyCycle` で上書き
-- `scheduleAfter`：モード別の次回予定（日頃用は scheduleDaily に回す）。受験用は最後の間隔で継続。テスト前用は [1,1,2,3] 日で testDay を超えない
+- `scheduleExam`：受験用。`monthly` でなければ scheduleDaily と同じ、最終で pass→`monthly: true`・+30日、fail→`cycleFailed`（新しいサイクル）。monthly 中は pass→+30日、fail→新しいサイクル。`retired` は生徒が消したもの
+- `schedulePretest`：テスト前用。`cycleStart === testDay` は当日モード（同じ日に3回、`nextAt` で30分あける、最大5回）
+- `scheduleAfter`：モード別に上の3つへ振り分ける
+- `src/shared/quiz.js`：`choiceCount`（4/6/8択）、`isFullCheck`（全部出す日）、`secPerQuestion`・`planDay`（1日の量を30分／60分に収める。ホームが `?count=` で渡す）
+- 覚えきれず：`saveResult` が `adminAlerts`（kind `final_failed`、`missed` に×△の問題、`pushed: false`）を書き、`scripts/notify.mjs` が教室・管理者へプッシュして `pushed: true` にする
 - `isActive`：復習対象か（苦手だけ・覚えた・終了・テスト日を過ぎたテスト前用を除く）。アプリ・通知・日次集計で共通
 - `allowedModesOf(user)`：生徒が登録できるモード。`users.allowedModes` がなければ日頃用・テスト前用。学年用の `availableModes` は残しているが今は使っていない
 - 日次集計で testDay を過ぎたテスト前用を archived にし、その問題も archived（まとめ・苦手から除外）

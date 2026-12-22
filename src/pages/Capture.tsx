@@ -5,7 +5,7 @@ import { createSet, listEvents } from '../lib/db';
 import { compressImage } from '../lib/image';
 import { aiAvailable, extractCandidates } from '../lib/ocr';
 import { addDays, todayJST } from '../lib/date';
-import { MODES, allowedModesOf, clampTestDay, cycleOf, pretestPlan, PRETEST_CHOICES, PRETEST_MAX_DAYS } from '../shared/modes.js';
+import { MODES, allowedModesOf, clampTestDay, cycleOf, pretestLabel, pretestPlan, PRETEST_CHOICES, PRETEST_MAX_DAYS, SAME_DAY_ROUNDS, SAME_DAY_GAP_MIN } from '../shared/modes.js';
 import { nextEvent } from '../shared/levels.js';
 import type { SetMode } from '../lib/types';
 
@@ -58,6 +58,7 @@ export default function Capture() {
   const [answers, setAnswers] = useState<string[]>([]);
   const [sections, setSections] = useState<Sec[] | null>(null);
   const [blank, setBlank] = useState(0);
+  const [excluded, setExcluded] = useState(0);
   const [manual, setManual] = useState<Item[]>([]);
   const [subject, setSubject] = useState('');
   const [title, setTitle] = useState('');
@@ -93,6 +94,7 @@ export default function Capture() {
       if (r.subject) setSubject(r.subject);
       setSections(r.sections.map((s) => ({ ...s, checked: true })));
       setBlank(r.blank);
+      setExcluded(r.excluded);
       setTitle(`${date} ${r.sections.slice(0, 2).map((s) => s.title).join('・')}${r.sections.length > 2 ? ' ほか' : ''}`.trim());
       if (r.sections.length === 0) { setMsg('問題を読み取れませんでした。手入力で追加できます。'); setManual([{ question: '', answer: '' }]); }
     } catch (e: any) {
@@ -131,12 +133,16 @@ export default function Capture() {
           question: question.trim(), answer: answer.trim(), ...(choices?.length ? { choices } : {}), ...(section ? { section } : {}),
         })),
       });
+      const td = clampTestDay(today, testDay);
+      const fin = addDays(today, cycleOf(config.dailyCycle).finalDay).slice(5).replace('-', '/');
       alert(mode === 'pretest'
-        ? `${selected.length}問を「テスト前用」で登録しました。まず今日1回目のテストをしよう。${clampTestDay(today, testDay).slice(5).replace('-', '/')} が最終チェックで、そのあとは消えます。`
+        ? td === today
+          ? `${selected.length}問を「テスト前用（当日）」で登録しました。今日のうちに${SAME_DAY_ROUNDS}回テストして覚えよう。まず1回目！`
+          : `${selected.length}問を「テスト前用」で登録しました。まず今日1回目のテストをしよう。${td.slice(5).replace('-', '/')} が最終チェックで、そのあとは消えます。`
         : mode === 'daily'
-          ? `${selected.length}問を「日頃用」で登録しました。まず今日1回目のテストをしよう。最終チェックは ${addDays(today, cycleOf(config.dailyCycle).finalDay).slice(5).replace('-', '/')} です。`
-          : `${selected.length}問を「${MODES[mode].label}」で登録しました。${addDays(today, config.intervals[0]).slice(5).replace('-', '/')} の復習リストに入ります。`);
-      nav(mode !== 'exam' ? `/test/review/${newId}` : '/sets');
+          ? `${selected.length}問を「日頃用」で登録しました。まず今日1回目のテストをしよう。最終チェックは ${fin} です。`
+          : `${selected.length}問を「受験用」で登録しました。まず今日1回目のテストをしよう。最終チェックは ${fin}、合格したら月1回の確認（8択）になります。`);
+      nav(`/test/review/${newId}`);
     } catch (e: any) {
       setMsg('保存に失敗しました: ' + e.message);
       setStatus('idle');
@@ -186,14 +192,20 @@ export default function Capture() {
                     <div className="chips">
                       {PRETEST_CHOICES.map((n) => (
                         <button key={n} type="button" className={days === n ? 'on' : ''} onClick={() => setTestDay(addDays(today, n))}>
-                          {n === 7 ? '1週間' : n === 14 ? '2週間' : `${n}日`}
+                          {pretestLabel(n)}
                         </button>
                       ))}
                     </div>
-                    <label className="small">期日（テスト日）を指定：明日〜2週間後
-                      <input type="date" value={testDay} min={addDays(today, 1)} max={addDays(today, PRETEST_MAX_DAYS)} onChange={(e) => setTestDay(e.target.value)} />
-                    </label>
-                    <p className="small muted">今日 → {plan.join(' → ')}（最終チェック）。70%未満なら翌日もう一度。</p>
+                    {/* テスト日が決まっているとき（例：10日後）だけ使う。カレンダーのテスト予定があれば自動で入る */}
+                    <details className="small">
+                      <summary>テスト日を指定する{!PRETEST_CHOICES.includes(days) && `（${pretestLabel(days)}）`}</summary>
+                      <label>期日（テスト日）：今日〜2週間後
+                        <input type="date" value={testDay} min={today} max={addDays(today, PRETEST_MAX_DAYS)} onChange={(e) => setTestDay(e.target.value)} />
+                      </label>
+                    </details>
+                    {days === 0
+                      ? <p className="small muted">今日のうちに{SAME_DAY_ROUNDS}回（{SAME_DAY_GAP_MIN}分くらいあけて）。3回目が最終チェックで、70%未満ならもう一度。</p>
+                      : <p className="small muted">今日 → {plan.join(' → ')}（最終チェック）。70%未満なら翌日もう一度。</p>}
                   </div>
                 );
               })()}
@@ -207,6 +219,7 @@ export default function Capture() {
                 <>
                   <h2>登録するまとまり（{selected.length}/{total + fromManual.length}問）</h2>
                   {blank > 0 && <p className="small muted">解答欄が空欄だった {blank}問 は作っていません。</p>}
+                  {excluded > 0 && <p className="small muted">英単語・漢字の {excluded}問 はこのアプリでは扱わないので作っていません。</p>}
                   {sections.map((s, i) => {
                     const missed = s.items.filter((x) => x.missed).length;
                     return (

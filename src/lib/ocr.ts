@@ -1,5 +1,5 @@
 // 写真から一問一答の候補を抽出する（Gemini API 無料枠）
-import { DEFAULT_MODEL, FALLBACK_MODEL, buildOcrParts } from '../shared/ai.js';
+import { DISTRACTORS, DEFAULT_MODEL, FALLBACK_MODEL, buildOcrParts } from '../shared/ai.js';
 
 export interface Candidate {
   question: string;
@@ -20,6 +20,8 @@ export interface Extracted {
   sections: Section[];
   /** 解答欄が空欄で作らなかった問題の数 */
   blank: number;
+  /** 英単語・漢字なので作らなかった問題の数 */
+  excluded: number;
 }
 
 const KEY = import.meta.env.VITE_GEMINI_API_KEY as string | undefined;
@@ -63,7 +65,7 @@ export async function extractCandidates(problems: string[], answers: string[] = 
 
 const toItem = (i: any): Candidate | null => {
   if (!i || typeof i.question !== 'string' || !i.question.trim()) return null;
-  const choices = Array.isArray(i.choices) ? i.choices.map((c: any) => String(c).trim()).filter(Boolean).slice(0, 3) : [];
+  const choices = Array.isArray(i.choices) ? i.choices.map((c: any) => String(c).trim()).filter(Boolean).slice(0, DISTRACTORS) : [];
   return {
     question: String(i.question).trim(), answer: String(i.answer ?? '').trim(),
     ...(choices.length ? { choices } : {}), ...(i.missed === true ? { missed: true } : {}),
@@ -73,18 +75,21 @@ const toItem = (i: any): Candidate | null => {
 /** AIの返事（JSON）を読む。古い形（items だけ）も1つのセクションとして読む */
 export function parseExtracted(text: string): Extracted {
   const m = text.match(/\{[\s\S]*\}/);
-  const empty = { subject: '', sections: [], blank: 0 };
+  const empty = { subject: '', sections: [], blank: 0, excluded: 0 };
   if (!m) return empty;
   try {
     const obj = JSON.parse(m[0]);
     const raw = Array.isArray(obj.sections) ? obj.sections : Array.isArray(obj.items) ? [{ title: '', items: obj.items }] : [];
     // 解答欄が空欄の問題は作らない（AIの印 "blank": true を見てアプリで外す）
+    // 英単語・漢字は扱わない（AIの印 "kind" を見てアプリで外す）
     let blank = 0;
+    let excluded = 0;
     const sections: Section[] = raw
       .map((s: any, i: number) => ({
         title: typeof s?.title === 'string' && s.title.trim() ? s.title.trim() : `まとまり${i + 1}`,
         items: (Array.isArray(s?.items) ? s.items : [])
           .filter((it: any) => { if (it?.blank === true) { blank++; return false; } return true; })
+          .filter((it: any) => { if (it?.kind === 'english_word' || it?.kind === 'kanji') { excluded++; return false; } return true; })
           .map(toItem).filter(Boolean) as Candidate[],
       }))
       .filter((s: Section) => s.items.length > 0);
@@ -92,6 +97,7 @@ export function parseExtracted(text: string): Extracted {
       subject: typeof obj.subject === 'string' ? obj.subject : '',
       sections,
       blank: blank + Math.max(0, Math.round(Number(obj.blank) || 0)),
+      excluded,
     };
   } catch {
     return empty;

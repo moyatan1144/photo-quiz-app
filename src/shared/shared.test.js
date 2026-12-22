@@ -29,10 +29,9 @@ describe('強度', () => {
   it('スコアが低く予定なしなら軽く', () => {
     expect(ruleLevel({ ...base, score: 30 }).level).toBe(2);
   });
-  it('強度を上げると次回日が早まる（今日より前にはしない）', () => {
+  it('受験用も3週間のサイクルで決まるので、強度を変えても予定は動かさない', () => {
     const set = { mode: 'exam', nextDue: '2026-12-20', lastDoneDay: '2026-12-06', stage: 3 };
-    expect(rescheduleSet(set, LEVELS[4].intervals, '2026-12-10', '2026-12-01')).toBe('2026-12-15');
-    expect(rescheduleSet(set, LEVELS[5].intervals, '2026-12-15', '2026-12-01')).toBe('2026-12-15');
+    expect(rescheduleSet(set, LEVELS[4].intervals, '2026-12-10', '2026-12-01')).toBe('2026-12-20');
     expect(rescheduleSet({ ...set, nextDue: '2026-12-09' }, LEVELS[5].intervals, '2026-12-10', '2026-12-01')).toBe('2026-12-09');
   });
   it('次の予定', () => {

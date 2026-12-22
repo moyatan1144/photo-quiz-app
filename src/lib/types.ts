@@ -70,6 +70,16 @@ export interface QuizSet {
   lastPass?: boolean;
   /** 次回の出題数（満点が続くと減る。無ければ全部） */
   nextCount?: number;
+  /** 受験用：サイクルを覚えたあとの月1回の確認中 */
+  monthly?: boolean;
+  monthlyCount?: number;
+  /** 受験用：覚えて不要になったので生徒が消した */
+  retired?: boolean;
+  retiredAt?: string;
+  /** 受験用：最終チェックで70%未満だった日（セットは新しいサイクルで続く） */
+  lastCycleFailedAt?: string;
+  /** テスト前用の当日：次の回を受けられる時刻（時間をあける） */
+  nextAt?: number;
   /** 日頃用：最終チェックで70%未満だった（書き出し・苦手リストへ。復習からは外れる） */
   finalFailed?: boolean;
   finalFailedAt?: string;
@@ -145,7 +155,13 @@ export interface AdminAlert {
   uid: string;
   name: string;
   day: string;
-  kind: 'aborted' | 'low_score';
+  kind: 'aborted' | 'low_score' | 'final_failed';
+  /** final_failed：覚えられないままサイクルが終わったセットと、×・△だった問題（書き出し用） */
+  setTitle?: string;
+  mode?: SetMode;
+  missed?: { q: string; a: string }[];
+  /** 管理者へのプッシュ通知を送ったか（毎時の通知スクリプトが送る） */
+  pushed?: boolean;
   score?: number;
   dueCount: number;
   createdAt: number;

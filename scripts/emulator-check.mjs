@@ -54,7 +54,7 @@ assert.equal(good.score, 100);
 assert.equal(good.intensity.level, 4, 'テスト8日前なので Lv4');
 assert.equal(good.intensity.source, 'rule');
 const s2 = (await db.doc('users/good/sets/s2').get()).data();
-assert.equal(s2.nextDue, '2026-12-17', 's2（受験用）：12/08 + Lv4のstage3(9日) = 12/17 に前倒し');
+assert.equal(s2.nextDue, '2026-12-22', 's2（受験用）：3週間のサイクル＋月1回なので強度では動かない');
 assert.equal((await db.doc('users/good/sets/s2d').get()).data().nextDue, '2026-12-20', '日頃用は強度で動かない（最終チェック日のまま）');
 const glog = await db.collection('users/good/intensityLog').get();
 assert.equal(glog.size, 1);

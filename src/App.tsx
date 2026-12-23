@@ -40,7 +40,7 @@ function Message({ title, children }: { title: string; children: React.ReactNode
 }
 
 function Shell() {
-  const { user, fbUser, loading, needsJoin, role, classroomName } = useAuth();
+  const { user, fbUser, loading, needsJoin, role, classroomName, loadError, reload } = useAuth();
   const loc = useLocation();
   if (!firebaseConfigured)
     return (
@@ -53,6 +53,14 @@ function Shell() {
   // 入口（/ 生徒、/classroom 教室・講師、/owner 管理者）ごとにログインも別
   if (!fbUser) return <Login />;
   if (!user && needsJoin) return <JoinClass />;
+  if (!user && loadError)
+    return (
+      <Message title="ユーザー情報を読み込めませんでした">
+        <p>電波の良いところで「もう一度読み込む」を押してください。続くときは、下の文を先生に伝えてください。</p>
+        <p className="small muted">ログイン中：{fbUser.email ?? '(メールなし)'}／{loadError}</p>
+        <button className="btn primary" onClick={() => reload()}>もう一度読み込む</button>
+      </Message>
+    );
   if (!user || !role) return <div className="center muted">ユーザー情報を準備中…</div>;
 
   if (role === 'disabled')

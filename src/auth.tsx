@@ -15,6 +15,8 @@ interface Ctx {
   loading: boolean;
   /** ログインしたがまだ生徒登録していない（教室コードの入力が必要） */
   needsJoin: boolean;
+  /** ログイン後のユーザー情報の読み込みに失敗した（エラーの内容） */
+  loadError: string;
   /** 実際の立場（以前の教室アカウントは owner） */
   role: string | null;
   /** 管理者（全部の教室） */
@@ -39,8 +41,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [needsJoin, setNeedsJoin] = useState(false);
   const [classroomName, setClassroomName] = useState('');
+  const [loadError, setLoadError] = useState('');
 
   async function load(u: User) {
+    setLoadError('');
     const [doc, cfg] = await Promise.all([ensureUser(u.uid), loadConfig()]);
     setUser(doc);
     setNeedsJoin(!doc);
@@ -61,8 +65,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             await load(u);
             refreshToken(u.uid).catch(() => {});
             listenForeground();
-          } catch (e) {
+          } catch (e: any) {
             console.error(e);
+            setLoadError(e?.code ?? e?.message ?? String(e));
           }
         } else { setUser(null); setNeedsJoin(false); }
         setLoading(false);
@@ -73,13 +78,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   return (
     <AuthCtx.Provider
       value={{
-        fbUser, user, config, loading, needsJoin,
+        fbUser, user, config, loading, needsJoin, loadError,
         role: roleOf(user),
         isOwner: roleOf(user) === 'owner',
         isAdmin: roleOf(user) === 'owner' || roleOf(user) === 'admin',
         readOnly: roleOf(user) === 'teacher',
         classroomName,
-        reload: async () => { if (fbUser) await load(fbUser); },
+        reload: async () => { if (fbUser) await load(fbUser).catch((e: any) => setLoadError(e?.code ?? e?.message ?? String(e))); },
         logout: () => signOut(auth),
       }}
     >

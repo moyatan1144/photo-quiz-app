@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   GoogleAuthProvider, createUserWithEmailAndPassword, signInWithEmailAndPassword,
-  signInWithPopup, signInWithRedirect, sendPasswordResetEmail, updateProfile,
+  signInWithPopup, signInWithRedirect, getRedirectResult, sendPasswordResetEmail, updateProfile,
 } from 'firebase/auth';
 import { auth, ENTRY, type Entry } from '../firebase';
 import { ENTRY_LABEL } from '../lib/roles';
@@ -16,7 +16,12 @@ const MESSAGES: Record<string, string> = {
   'auth/popup-closed-by-user': 'ログインの画面が閉じられました。もう一度お試しください',
   'auth/network-request-failed': '通信できませんでした。電波の良いところでもう一度お試しください',
   'auth/too-many-requests': '何度も失敗したので少し時間をおいてからお試しください',
+  'auth/unauthorized-domain': 'このページからは Google でログインできない設定になっています。先生に伝えてください（unauthorized-domain）',
+  'auth/popup-blocked': 'ログインの画面（ポップアップ）が開けませんでした。ブラウザのポップアップを許可するか、メールで登録してください',
+  'auth/web-storage-unsupported': 'このブラウザの設定では Google でログインできません。Safari か Chrome で開くか、メールで登録してください',
 };
+/** Google でログインして戻ってきたのにログインできていないとき（ホーム画面アプリで起きやすい） */
+const REDIRECT_KEY = 'pqa-google-redirect';
 
 const HEAD: Record<Entry, React.ReactNode> = {
   student: <p className="muted">撮るだけで問題に。忘れる前に復習。</p>,
@@ -32,6 +37,17 @@ export default function Login() {
   const [name, setName] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+
+  // ホーム画面アプリの Google ログイン（リダイレクト）の結果。失敗しても以前は何も出なかった
+  useEffect(() => {
+    const tried = sessionStorage.getItem(REDIRECT_KEY);
+    sessionStorage.removeItem(REDIRECT_KEY);
+    getRedirectResult(auth)
+      .then((r) => {
+        if (!r && tried) setErr('Google でのログインが完了しませんでした。ホーム画面のアプリでは端末の設定で失敗することがあります。Safari（または Chrome）で開いてログインするか、「はじめての人はこちら（メールで登録）」をお使いください。');
+      })
+      .catch((e: any) => setErr(`${MESSAGES[e.code] ?? 'Google でのログインに失敗しました'}（${e.code ?? e.message}）`));
+  }, []);
 
   async function run(fn: () => Promise<unknown>) {
     setErr('');
@@ -61,7 +77,7 @@ export default function Login() {
     run(async () => {
       const p = new GoogleAuthProvider();
       // ホーム画面アプリではポップアップが開けない端末があるためリダイレクト
-      if (isStandalone()) await signInWithRedirect(auth, p);
+      if (isStandalone()) { sessionStorage.setItem(REDIRECT_KEY, '1'); await signInWithRedirect(auth, p); }
       else await signInWithPopup(auth, p);
     });
 

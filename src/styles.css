@@ -212,3 +212,6 @@ table.habit th, table.habit td { padding: 0.35rem 0.2rem; border-bottom: 1px sol
 .section-pick.off { opacity: .5; }
 .section-pick details { margin-top: .35rem; }
 .section-pick .qlist { margin: .4rem 0 0; }
+
+.login-tabs { width: 100%; max-width: 360px; }
+.join-summary { width: 100%; max-width: 360px; text-align: left; }

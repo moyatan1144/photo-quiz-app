@@ -7,6 +7,7 @@ import { AppConfig, DEFAULT_CONFIG } from './lib/config';
 import type { UserDoc } from './lib/types';
 import { levelOf } from './shared/levels.js';
 import { listenForeground, refreshToken } from './lib/push';
+import { clearPendingJoin } from './lib/pendingJoin';
 
 interface Ctx {
   fbUser: User | null;
@@ -49,6 +50,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(doc);
     setNeedsJoin(!doc);
     if (!doc) return;
+    clearPendingJoin(); // すでに登録済みの人が「はじめての人」から入ったとき
     if (doc.classroomId) getClassroom(doc.classroomId).then((c) => setClassroomName(c?.name ?? '')).catch(() => {});
     else setClassroomName('');
     // 生徒の暗記強度に合わせて間隔・合格ラインを差し替える

@@ -6,6 +6,8 @@ import {
 import { auth, ENTRY, type Entry } from '../firebase';
 import { ENTRY_LABEL } from '../lib/roles';
 import { isStandalone } from '../lib/pwa';
+import { normalizeClassCode } from '../lib/db';
+import { loadPendingJoin, looksLikeJoinCode, savePendingJoin } from '../lib/pendingJoin';
 
 const MESSAGES: Record<string, string> = {
   'auth/invalid-credential': 'メールアドレスかパスワードが違います',
@@ -29,14 +31,23 @@ const HEAD: Record<Entry, React.ReactNode> = {
   owner: <p className="notice owner">🔑 <b>管理者用のページ</b>（教室の管理）</p>,
 };
 
-/** 入口（生徒用・教室用・管理者用）ごとのログイン。どこもメールと Google が使える */
+/**
+ * 入口（生徒用・教室用・管理者用）ごとのログイン。どこもメールと Google が使える
+ * はじめての人（生徒用・教室用）：① コードと名前 → ② Google かメールで登録 → ログインが終わると自動でそのコードで登録
+ * 管理者用はコードが無いのでログインだけ
+ */
 export default function Login() {
-  const [mode, setMode] = useState<'login' | 'signup'>('login');
+  const canJoin = ENTRY !== 'owner';
+  const pending = canJoin ? loadPendingJoin() : null;
+  const [tab, setTab] = useState<'join' | 'login'>(pending ? 'join' : 'login');
+  const [step, setStep] = useState<1 | 2>(pending ? 2 : 1);
+  const [code, setCode] = useState(pending?.code ?? '');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [name, setName] = useState('');
+  const [name, setName] = useState(pending?.name ?? '');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const joining = canJoin && tab === 'join';
 
   // ホーム画面アプリの Google ログイン（リダイレクト）の結果。失敗しても以前は何も出なかった
   useEffect(() => {
@@ -44,7 +55,7 @@ export default function Login() {
     sessionStorage.removeItem(REDIRECT_KEY);
     getRedirectResult(auth)
       .then((r) => {
-        if (!r && tried) setErr('Google でのログインが完了しませんでした。ホーム画面のアプリでは端末の設定で失敗することがあります。Safari（または Chrome）で開いてログインするか、「はじめての人はこちら（メールで登録）」をお使いください。');
+        if (!r && tried) setErr('Google でのログインが完了しませんでした。ホーム画面のアプリでは端末の設定で失敗することがあります。Safari（または Chrome）で開いてやり直すか、メールアドレスで登録してください。');
       })
       .catch((e: any) => setErr(`${MESSAGES[e.code] ?? 'Google でのログインに失敗しました'}（${e.code ?? e.message}）`));
   }, []);
@@ -55,16 +66,31 @@ export default function Login() {
     try {
       await fn();
     } catch (e: any) {
-      setErr(MESSAGES[e.code] ?? e.message);
+      setErr(e.code === 'auth/email-already-in-use' && joining
+        ? 'このメールアドレスは登録済みです。上の「ログイン」からログインしてください（入れたコードはそのまま使われます）'
+        : MESSAGES[e.code] ?? e.message);
     } finally {
       setBusy(false);
     }
   }
 
+  const codeLabel = ENTRY === 'student' ? '生徒用コード' : '教室用・講師用コード';
+
+  // ① コードと名前
+  const next = (e: React.FormEvent) => {
+    e.preventDefault();
+    setErr('');
+    if (!looksLikeJoinCode(code)) return setErr(`${codeLabel}は英数字6文字です（例: AB12CD）。先生に確認してください`);
+    if (!name.trim()) return setErr('名前を入れてください');
+    savePendingJoin(code, name);
+    setCode(normalizeClassCode(code));
+    setStep(2);
+  };
+
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     run(async () => {
-      if (mode === 'signup') {
+      if (joining) {
         const c = await createUserWithEmailAndPassword(auth, email, password);
         if (name) await updateProfile(c.user, { displayName: name });
       } else {
@@ -81,40 +107,69 @@ export default function Login() {
       else await signInWithPopup(auth, p);
     });
 
+  const switchTab = (t: 'join' | 'login') => { setTab(t); setErr(''); };
+
   return (
     <div className="page login">
       <img src="/icon.svg" width={72} height={72} alt="" />
       <h1>写真一問一答</h1>
       {HEAD[ENTRY]}
-      {ENTRY !== 'owner' && (
-        <p className="small muted">
-          はじめての人：Google でログインするか、「はじめての人はこちら」から<b>自分で決めたパスワード</b>で登録 →
-          次の画面で{ENTRY === 'student' ? '生徒用コード' : '教室用（講師用）コード'}を入れます。コードはパスワードではありません。
-        </p>
+
+      {canJoin && (
+        <div className="seg login-tabs">
+          <button type="button" className={joining ? 'on' : ''} onClick={() => switchTab('join')}>はじめての人（登録）</button>
+          <button type="button" className={!joining ? 'on' : ''} onClick={() => switchTab('login')}>ログイン</button>
+        </div>
       )}
 
-      <button className="btn google" onClick={google} disabled={busy}>Googleでログイン</button>
-      <div className="divider">または</div>
-
-      <form onSubmit={submit} className="stack">
-        {mode === 'signup' && (
-          <input placeholder={ENTRY === 'student' ? '名前（先生に表示されます）' : '名前'} value={name} onChange={(e) => setName(e.target.value)} required />
-        )}
-        <input type="email" placeholder="メールアドレス" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" />
-        <input type="password" placeholder="パスワード（6文字以上）" value={password} onChange={(e) => setPassword(e.target.value)} required
-          autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} />
-        {err && <p className="error">{err}</p>}
-        <button className="btn primary" disabled={busy}>{mode === 'signup' ? '登録する' : 'ログイン'}</button>
-      </form>
-
-      <button className="link" onClick={() => setMode(mode === 'login' ? 'signup' : 'login')}>
-        {mode === 'login' ? 'はじめての人はこちら（メールで登録）' : 'すでに登録済みの人はこちら'}
-      </button>
-      {mode === 'login' && email && (
-        <button className="link small" onClick={() => run(async () => { await sendPasswordResetEmail(auth, email); setErr('再設定メールを送りました'); })}>
-          パスワードを忘れた
-        </button>
+      {joining && step === 1 && (
+        <form onSubmit={next} className="stack">
+          <p className="small muted">① まず{ENTRY === 'student' ? '教室で聞いた' : '受け取った'}<b>{codeLabel}</b>と名前を入れます。コードはパスワードではありません。</p>
+          <input value={code} onChange={(e) => setCode(e.target.value)} placeholder={`${codeLabel}（例: AB12CD）`}
+            autoCapitalize="characters" autoComplete="off" required />
+          <input placeholder={ENTRY === 'student' ? '名前（先生に表示されます）' : '名前（教室名や先生の名前）'} value={name} onChange={(e) => setName(e.target.value)} required />
+          {err && <p className="error">{err}</p>}
+          <button className="btn primary">次へ</button>
+        </form>
       )}
+
+      {joining && step === 2 && (
+        <>
+          <div className="card stack small join-summary">
+            <span>{codeLabel}：<b>{code}</b>　名前：<b>{name}</b></span>
+            <button type="button" className="link small" onClick={() => { setStep(1); setErr(''); }}>コード・名前を直す</button>
+          </div>
+          <p className="small muted">② Google のアカウントか、メールアドレスと<b>自分で決めたパスワード</b>で登録します。次からはこれでログインします。</p>
+          <button className="btn google" onClick={google} disabled={busy}>Googleで登録</button>
+          <div className="divider">または</div>
+          <form onSubmit={submit} className="stack">
+            <input type="email" placeholder="メールアドレス" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" />
+            <input type="password" placeholder="パスワード（6文字以上・自分で決める）" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="new-password" />
+            {err && <p className="error">{err}</p>}
+            <button className="btn primary" disabled={busy}>メールアドレスで登録</button>
+          </form>
+        </>
+      )}
+
+      {!joining && (
+        <>
+          {canJoin && <p className="small muted">登録したときと同じ方法（Google かメールアドレス）でログインしてください。</p>}
+          <button className="btn google" onClick={google} disabled={busy}>Googleでログイン</button>
+          <div className="divider">または</div>
+          <form onSubmit={submit} className="stack">
+            <input type="email" placeholder="メールアドレス" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" />
+            <input type="password" placeholder="パスワード" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="current-password" />
+            {err && <p className="error">{err}</p>}
+            <button className="btn primary" disabled={busy}>ログイン</button>
+          </form>
+          {email && (
+            <button className="link small" onClick={() => run(async () => { await sendPasswordResetEmail(auth, email); setErr('再設定メールを送りました'); })}>
+              パスワードを忘れた
+            </button>
+          )}
+        </>
+      )}
+
       <div className="row center small entry-links">
         {(['student', 'classroom', 'owner'] as Entry[]).filter((e) => e !== ENTRY).map((e) => (
           <a key={e} className="link small muted" href={ENTRY_LABEL[e].path}>{ENTRY_LABEL[e].title}へ</a>

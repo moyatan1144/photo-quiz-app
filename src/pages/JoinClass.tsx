@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../auth';
 import { joinWithCode } from '../lib/db';
 import { ENTRY } from '../firebase';
 import { ENTRY_ROLES } from '../lib/roles';
+import { clearPendingJoin, loadPendingJoin } from '../lib/pendingJoin';
 
 const TEXT = {
   student: { title: '教室に参加する', lead: <>はじめての方は、教室で聞いた<b>生徒用コード</b>を入れてください。</>, ph: '例: AB12CD' },
@@ -13,11 +14,17 @@ const TEXT = {
 /** はじめてログインした人：コードを入れて登録する（生徒用は生徒、教室用は教室・講師） */
 export default function JoinClass() {
   const { fbUser, reload, logout } = useAuth();
-  const [code, setCode] = useState('');
-  const [name, setName] = useState(fbUser?.displayName ?? '');
+  // ログインの前に「はじめての人」で入れたコード・名前があれば、それで自動で登録する
+  const pending = useRef(ENTRY === 'owner' ? null : loadPendingJoin());
+  const [code, setCode] = useState(pending.current?.code ?? '');
+  const [name, setName] = useState(pending.current?.name || fbUser?.displayName || '');
   const [msg, setMsg] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(!!pending.current);
   const t = TEXT[ENTRY];
+
+  useEffect(() => {
+    if (pending.current && fbUser) join(pending.current.code, pending.current.name || fbUser.displayName || '');
+  }, []);
 
   if (ENTRY === 'owner')
     return (
@@ -29,16 +36,22 @@ export default function JoinClass() {
       </div>
     );
 
-  async function submit(e: React.FormEvent) {
+  function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!fbUser) return;
     if (!name.trim()) return setMsg('名前を入れてください');
+    join(code, name);
+  }
+
+  async function join(c: string, n: string) {
+    if (!fbUser) return;
     setBusy(true);
     setMsg('');
     try {
-      await joinWithCode(fbUser.uid, fbUser.email ?? '', name, code, ENTRY_ROLES[ENTRY]);
+      await joinWithCode(fbUser.uid, fbUser.email ?? '', n, c, ENTRY_ROLES[ENTRY]);
+      clearPendingJoin();
       await reload();
     } catch (err: any) {
+      clearPendingJoin(); // 下の入力欄で直してもらう
       setMsg(err?.message === 'code'
         ? ENTRY === 'student' ? 'コードが違います。先生に確認してください。' : 'コードが違います。教室用・講師用のコードか確認してください。'
         : err?.code === 'timeout'
@@ -52,7 +65,7 @@ export default function JoinClass() {
   return (
     <div className="page stack">
       <h1>{t.title}</h1>
-      <p>{t.lead} コードが正しければ使えるようになります。</p>
+      <p>{busy && pending.current ? '入れたコードで登録しています…' : <>{t.lead} コードが正しければ使えるようになります。</>}</p>
       <p className="small muted">ログイン中：{fbUser?.email}</p>
       <form className="stack" onSubmit={submit}>
         <label>コード

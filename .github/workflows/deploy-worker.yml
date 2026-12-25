@@ -26,6 +26,20 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: workers.dev のサブドメインが無ければ登録（はじめての1回だけ）
+        if: steps.check.outputs.ok == 'true'
+        run: |
+          API="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain"
+          CUR=$(curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$API" | jq -r '.result.subdomain // empty')
+          if [ -n "$CUR" ]; then echo "サブドメイン: $CUR.workers.dev（登録済み）"; exit 0; fi
+          BASE="${{ steps.check.outputs.project }}"
+          for NAME in "$BASE" "$BASE-1" "$BASE-2" "$BASE-$RANDOM"; do
+            R=$(curl -s -X PUT -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" \
+              --data "{\"subdomain\":\"$NAME\"}" "$API")
+            if [ "$(echo "$R" | jq -r '.success')" = "true" ]; then echo "サブドメインを登録: $NAME.workers.dev"; exit 0; fi
+            echo "$NAME は使えませんでした: $(echo "$R" | jq -c '.errors')"
+          done
+          echo "::error::workers.dev のサブドメインを登録できませんでした。Cloudflare の画面で登録してください"; exit 1
       - name: デプロイ
         if: steps.check.outputs.ok == 'true'
         working-directory: worker

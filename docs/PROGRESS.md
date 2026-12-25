@@ -2,7 +2,8 @@
 
 ## 2026-12-25 通知を毎時きっちり・撮影の通知・やることタブ
 - [x] Cloudflare Worker の定時実行（毎時0分）から GitHub の通知（notify.yml）を起動する（`worker/src/cron.js`・単体テストあり）。GitHub の schedule は予備として残し、同時には1つだけ動く
-- [ ] Cloudflare の鍵（`CLOUDFLARE_API_TOKEN`・`CLOUDFLARE_ACCOUNT_ID`）と GitHub の起動用の鍵（`NOTIFY_DISPATCH_TOKEN`）を GitHub Secrets に登録 → Worker をデプロイ（SETUP ステップ6）
+- [x] Cloudflare の鍵を登録・Worker をデプロイ（https://photo-quiz-push.question-1answer.workers.dev、毎時0分の定時実行つき。workers.dev のサブドメインはデプロイで自動登録）。アプリの `VITE_PUSH_API_URL` に設定し、教室から生徒へのその場の通知も使えるように
+- [ ] GitHub の起動用の鍵 `NOTIFY_DISPATCH_TOKEN` を GitHub Secrets に登録 → 「通知サーバーのデプロイ」をもう一度実行
 - [x] 通知の確認ポップアップの「あとで」は次の日（0時）にまた出す
 - [x] 今日まだ問題を撮影（登録）していない人にも通知（復習と一緒に1つの「今日のやること」通知にまとめる。`config/app.captureReminder` で止められる）
 - [x] 下のタブに「やること」：今日やっていないこと（復習・撮影・まとめテスト）を一覧、終わったものは下に ✓

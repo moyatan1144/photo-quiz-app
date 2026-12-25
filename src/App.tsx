@@ -16,6 +16,7 @@ const CalendarPage = lazy(() => import('./pages/CalendarPage'));
 const AdminStudent = lazy(() => import('./pages/AdminStudent'));
 const OwnerHome = lazy(() => import('./pages/OwnerHome'));
 import InstallGuide from './components/InstallGuide';
+import NotifyPrompt from './components/NotifyPrompt';
 import JoinClass from './pages/JoinClass';
 
 /** 管理者が1つの教室を開いたとき */
@@ -91,6 +92,7 @@ function Shell() {
     return (
       <>
         <InstallGuide />
+        <NotifyPrompt />
         {bar}
         <main className="page">
           <Suspense fallback={<div className="center muted">読み込み中…</div>}>
@@ -115,6 +117,7 @@ function Shell() {
     return (
       <>
         <InstallGuide />
+        <NotifyPrompt />
         {bar}
         <main className="page">
           <Suspense fallback={<div className="center muted">読み込み中…</div>}>
@@ -137,6 +140,7 @@ function Shell() {
   return (
     <>
       {!inTest && <InstallGuide />}
+      {!inTest && <NotifyPrompt />}
       {bar}
       <main className={inTest ? 'test-root' : 'page'}>
         <Suspense fallback={<div className="center muted">読み込み中…</div>}>

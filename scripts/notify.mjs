@@ -5,6 +5,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { db, messaging } from './admin.mjs';
 import { runDaily } from './daily.mjs';
 import { isActive } from '../src/shared/modes.js';
+import { slotKey, slotToSend } from '../src/shared/notifyTime.js';
 
 const DEFAULTS = { maxNotifyPerSet: 5, weeklyMinMiss: 2, weeklyDay: 0, defaultNotifyHours: [7, 19] };
 const JST = 9 * 3600 * 1000;
@@ -33,12 +34,16 @@ async function push(tokens, data) {
 
 const users = await db.collection('users').where('role', '==', 'student').get();
 let notified = 0;
+let noToken = 0;
 
 for (const u of users.docs) {
   const user = u.data();
   const notifyHours = user.notifyHours?.length ? user.notifyHours : cfg.defaultNotifyHours;
-  const pushKey = `${today}-${hour}`;
-  if (!notifyHours.includes(hour) || user.lastPushKey === pushKey) continue;
+  // 設定した時刻を過ぎてから4時間以内の実行なら送る（GitHub の毎時は数時間おきにしか動かないため）
+  const slot = slotToSend(notifyHours, hour, user.lastPushKey, today);
+  if (slot === null) continue;
+  if (!user.fcmTokens?.length) { noToken++; continue; } // アプリで通知をオンにしていない
+  const pushKey = slotKey(today, slot);
 
   const dueSnap = await u.ref.collection('sets').where('nextDue', '<=', today).get();
   const target = dueSnap.docs.filter((s) => {
@@ -79,7 +84,7 @@ for (const u of users.docs) {
   notified++;
   console.log(`- ${user.displayName}: 対象${target.length}セット 通知${messages.length}件`);
 }
-console.log(`完了：生徒${users.size}人 / 通知${notified}人`);
+console.log(`完了：生徒${users.size}人 / 通知${notified}人 / 送る時刻だが通知がオフ${noToken}人`);
 
 // ---- 覚えられないままサイクルが終わった（final_failed）→ 教室・管理者へ通知 ----
 // アプリがテストの保存時に adminAlerts に書く（pushed: false）。ここでまとめて送って pushed: true にする

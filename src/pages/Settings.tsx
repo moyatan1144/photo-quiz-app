@@ -40,7 +40,9 @@ export default function Settings() {
         {push === 'denied' && <p className="error">通知がブロックされています。端末の設定 → 通知 からこのアプリを許可してください。</p>}
         {push === 'unsupported' && <p className="muted">このブラウザは通知に対応していません。</p>}
         {push === 'default' && (
-          <button className="btn primary" onClick={async () => setPush(await enablePush(user.uid))}>通知をオンにする</button>
+          <button className="btn primary" onClick={async () => {
+            try { setPush(await enablePush(user.uid)); } catch (e: any) { setMsg(`通知をオンにできませんでした（${e?.code ?? e?.message ?? e}）`); }
+          }}>通知をオンにする</button>
         )}
         {user.role === 'student' && (
           <>

@@ -40,3 +40,11 @@ jobs:
         env:
           SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: printf '%s' "$SA" | npx --yes wrangler@4 secret put SERVICE_ACCOUNT
+      - name: GitHub の通知を起動する鍵を Worker の秘密情報に登録
+        if: steps.check.outputs.ok == 'true'
+        working-directory: worker
+        env:
+          TK: ${{ secrets.NOTIFY_DISPATCH_TOKEN }}
+        run: |
+          if [ -n "$TK" ]; then printf '%s' "$TK" | npx --yes wrangler@4 secret put GH_DISPATCH_TOKEN;
+          else echo "::warning::NOTIFY_DISPATCH_TOKEN が未登録なので、毎時の通知の起動は動きません"; fi

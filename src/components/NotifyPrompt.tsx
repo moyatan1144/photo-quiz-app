@@ -11,8 +11,13 @@ const INSTALL_SNOOZE_KEY = 'pqa-install-snooze';
  * - まだ決めていない（default）→「通知をオンにする」（iPhone はボタンを押した中でないと許可の画面が出ない）
  * - ブロックしている（denied）→ 端末の設定での直し方
  * - iPhone のブラウザで開いている → ホーム画面追加の案内のほうが先なので出さない
- * 「あとで」は1日、ブロック中の案内は1週間出さない
+ * 「あとで」は次の日（日本時間の0時）にまた出す。ブロック中の案内は1週間出さない
  */
+/** 次の日の0時（日本時間） */
+const nextDayJst = () => {
+  const J = 9 * 3600e3;
+  return Math.floor((Date.now() + J) / 864e5 + 1) * 864e5 - J;
+};
 export default function NotifyPrompt() {
   const { user } = useAuth();
   const [st, setSt] = useState<PushState | null>(null);
@@ -33,7 +38,7 @@ export default function NotifyPrompt() {
   }, []);
 
   if (!open || !user || !st) return null;
-  const later = (days: number) => { localStorage.setItem(SNOOZE_KEY, String(Date.now() + days * 864e5)); setOpen(false); };
+  const snoozeUntil = (t: number) => { localStorage.setItem(SNOOZE_KEY, String(t)); setOpen(false); };
 
   async function turnOn() {
     setBusy(true); setMsg('');
@@ -60,7 +65,7 @@ export default function NotifyPrompt() {
             <p className="small muted">次に出る確認で「許可」を押してください。時刻は「設定」で変えられます。</p>
             {msg && <p className="error small">{msg}</p>}
             <button className="btn primary" onClick={turnOn} disabled={busy}>{busy ? '設定中…' : '通知をオンにする'}</button>
-            <button className="link" onClick={() => later(1)}>あとで</button>
+            <button className="link" onClick={() => snoozeUntil(nextDayJst())}>あとで（明日また聞く）</button>
           </>
         ) : (
           <>
@@ -71,7 +76,7 @@ export default function NotifyPrompt() {
                 ? <><li>iPhone の「設定」を開く</li><li>「通知」→ 一覧からこのアプリ（写真一問一答）を選ぶ</li><li>「通知を許可」をオンにする</li></>
                 : <><li>アドレスバー（またはアプリ情報）の 🔒・ⓘ を押す</li><li>「通知」を「許可」にする</li><li>このページを開き直す</li></>}
             </ol>
-            <button className="btn" onClick={() => later(7)}>わかった</button>
+            <button className="btn" onClick={() => snoozeUntil(Date.now() + 7 * 864e5)}>わかった</button>
           </>
         )}
       </div>

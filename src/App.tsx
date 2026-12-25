@@ -5,6 +5,7 @@ import { ENTRY, firebaseConfigured } from './firebase';
 import { ENTRY_LABEL, ENTRY_ROLES, ROLE_LABEL, entryOfRole } from './lib/roles';
 import Login from './pages/Login';
 import Home from './pages/Home';
+import Today from './pages/Today';
 const Capture = lazy(() => import('./pages/Capture'));
 const Sets = lazy(() => import('./pages/Sets'));
 const TestSetup = lazy(() => import('./pages/TestSetup'));
@@ -146,6 +147,7 @@ function Shell() {
         <Suspense fallback={<div className="center muted">読み込み中…</div>}>
         <Routes>
           <Route path="/" element={<Home />} />
+          <Route path="/today" element={<Today />} />
           <Route path="/capture" element={<Capture />} />
           <Route path="/sets" element={<Sets />} />
           <Route path="/weak" element={<Weak />} />
@@ -161,6 +163,7 @@ function Shell() {
       {!inTest && (
         <nav className="tabbar">
           <NavLink to="/" end>ホーム</NavLink>
+          <NavLink to="/today">やること</NavLink>
           <NavLink to="/capture">撮影</NavLink>
           <NavLink to="/sets">問題</NavLink>
           <NavLink to="/weak">苦手</NavLink>

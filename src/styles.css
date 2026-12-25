@@ -215,3 +215,12 @@ table.habit th, table.habit td { padding: 0.35rem 0.2rem; border-bottom: 1px sol
 
 .login-tabs { width: 100%; max-width: 360px; }
 .join-summary { width: 100%; max-width: 360px; text-align: left; }
+.todo { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+.todo a.card { text-decoration: none; color: inherit; }
+.todo .row { gap: 0.6rem; align-items: center; }
+.todo .check { font-size: 1.3rem; line-height: 1; }
+.todo .check.ok { color: var(--ok, #16a34a); }
+.todo.done li { opacity: 0.7; }
+.todo .card { display: flex; flex-direction: row; align-items: center; justify-content: space-between; text-align: left; gap: 0.6rem; }
+.todo .card > .row { flex-direction: row; align-items: center; justify-content: flex-start; text-align: left; flex: 1; }
+.todo li.card { justify-content: flex-start; }

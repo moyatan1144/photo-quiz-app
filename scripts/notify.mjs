@@ -7,7 +7,7 @@ import { runDaily } from './daily.mjs';
 import { isActive } from '../src/shared/modes.js';
 import { slotKey, slotToSend } from '../src/shared/notifyTime.js';
 
-const DEFAULTS = { maxNotifyPerSet: 5, weeklyMinMiss: 2, weeklyDay: 0, defaultNotifyHours: [7, 19] };
+const DEFAULTS = { maxNotifyPerSet: 5, weeklyMinMiss: 2, weeklyDay: 0, defaultNotifyHours: [7, 19], captureReminder: true };
 const JST = 9 * 3600 * 1000;
 const nowJst = new Date(Date.now() + JST);
 const today = nowJst.toISOString().slice(0, 10);
@@ -51,9 +51,25 @@ for (const u of users.docs) {
     return isActive(d, today) && (d.notifyCount ?? 0) < cfg.maxNotifyPerSet;
   });
 
+  // 今日まだ問題を撮影（登録）していないか
+  let noCapture = false;
+  if (cfg.captureReminder) {
+    const startOfToday = Date.parse(today + 'T00:00:00+09:00');
+    noCapture = (await u.ref.collection('sets').where('createdAt', '>=', startOfToday).limit(1).get()).empty;
+  }
+
   const messages = [];
-  if (target.length) {
-    messages.push({ title: '今日の復習', body: `復習が ${target.length} セット残っています。忘れる前に解こう！`, url: '/', tag: 'review' });
+  if (target.length || noCapture) {
+    const todo = [
+      ...(target.length ? [`復習が ${target.length} セット`] : []),
+      ...(noCapture ? ['今日の問題の撮影'] : []),
+    ];
+    messages.push({
+      title: '今日のやること',
+      body: `${todo.join('・')}が残っています。${target.length ? '忘れる前に解こう！' : '解いた問題を撮って登録しよう！'}`,
+      url: target.length ? '/today' : '/capture',
+      tag: target.length ? 'review' : 'capture',
+    });
   }
   if (weekday === cfg.weeklyDay) {
     const weeklyDone = await u.ref.collection('attempts').where('day', '==', today).where('type', '==', 'weekly').limit(1).get();

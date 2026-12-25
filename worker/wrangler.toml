@@ -2,10 +2,18 @@ name = "photo-quiz-push"
 main = "src/index.js"
 compatibility_date = "2026-11-01"
 
+# 毎時0分（UTC）に通知を起動する（Cloudflare の cron は時刻どおりに動く・無料）
+[triggers]
+crons = ["0 * * * *"]
+
 [vars]
+# 起動する GitHub のリポジトリ（owner/name）
+GH_REPO = "moyatan1144/photo-quiz-app"
 FIREBASE_PROJECT_ID = "your-project-id"
 # アプリの公開URL（カンマ区切りで複数可）
 ALLOWED_ORIGINS = "https://your-project-id.web.app,https://your-project-id.firebaseapp.com"
 
 # サービスアカウントJSONは秘密情報として登録（ファイルに書かない）：
 #   npx wrangler secret put SERVICE_ACCOUNT
+# GitHub の通知を起動する鍵（Actions: Read and write の fine-grained token）も秘密情報：
+#   GitHub Secrets の NOTIFY_DISPATCH_TOKEN に入れると、デプロイのときに GH_DISPATCH_TOKEN として登録される

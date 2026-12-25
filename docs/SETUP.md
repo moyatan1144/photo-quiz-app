@@ -65,13 +65,20 @@ Authentication → Sign-in method で **メール/パスワード** と **Google
 3. もう1つキーを作り（制限はかけない）、GitHub Secrets `GEMINI_SERVER_API_KEY` に登録
    → 毎日0時ごろの集計で AI が暗記の強度を判断（無ければルールで判断）
 
-## ステップ6（あとで）：管理者の通知ボタン（Cloudflare）
+## ステップ6：通知を毎時きっちり動かす・管理者の通知ボタン（Cloudflare）
+GitHub の「毎時」は1日数回しか動かないことがあるため、Cloudflare の定時実行（無料・時刻どおり）が毎時0分に通知を起動します。
 1. https://dash.cloudflare.com でアカウント作成（無料）
 2. 右上アイコン → My Profile → API Tokens → Create Token →「Edit Cloudflare Workers」テンプレート → 作成
    → GitHub Secrets `CLOUDFLARE_API_TOKEN`
 3. Workers & Pages の画面右側の **Account ID** → GitHub Secrets `CLOUDFLARE_ACCOUNT_ID`
-4. GitHub の Actions →「通知サーバーのデプロイ」→ Run workflow
-5. できた URL（`https://photo-quiz-push.<名前>.workers.dev`）を `.env.production` の `VITE_PUSH_API_URL` に入れる
+4. GitHub で通知を起動する鍵を作る：GitHub 右上アイコン → Settings → Developer settings → Personal access tokens → **Fine-grained tokens** → Generate new token
+   - Repository access：Only select repositories → `photo-quiz-app`
+   - Permissions：**Actions：Read and write**（ほかは不要）
+   - 期限は最長（1年）でよい。期限が切れると毎時の起動が止まるので作り直す
+   → GitHub Secrets `NOTIFY_DISPATCH_TOKEN`
+5. GitHub の Actions →「通知サーバーのデプロイ」→ Run workflow
+6. できた URL（`https://photo-quiz-push.<名前>.workers.dev`）を `.env.production` の `VITE_PUSH_API_URL` に入れる
 
-## ステップ7（あとで）：定時通知
-- ステップ2の `FIREBASE_SERVICE_ACCOUNT` があれば、毎時の通知が自動で動き出す
+## ステップ7：定時通知
+- ステップ2の `FIREBASE_SERVICE_ACCOUNT` があれば、毎時の通知が動く（ステップ6が無いと GitHub の都合で1日数回だけ）
+- 生徒が選んだ時刻から4時間以内に「今日のやること」（復習が残っている・今日の撮影がまだ）を通知

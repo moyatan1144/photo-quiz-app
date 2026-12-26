@@ -1,6 +1,6 @@
 {
-  "name": "写真一問一答（管理者）",
-  "short_name": "一問一答 管理者",
+  "name": "DEPTH（管理者）",
+  "short_name": "DEPTH 管理者",
   "start_url": "/owner",
   "scope": "/",
   "display": "standalone",

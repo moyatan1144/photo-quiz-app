@@ -34,7 +34,7 @@ export async function listenForeground() {
   onMessage(getMessaging(app), async (p) => {
     const d = p.data || {};
     const reg = await navigator.serviceWorker.ready;
-    reg.showNotification(d.title || p.notification?.title || '写真一問一答', {
+    reg.showNotification(d.title || p.notification?.title || 'DEPTH', {
       body: d.body || p.notification?.body || '',
       icon: '/icon-192.png',
       tag: d.tag || 'pqa',

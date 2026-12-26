@@ -9,8 +9,8 @@ import './styles.css';
 // 教室用・管理者用の入口：ホーム画面に追加したときにそのページが開くように、名前と開くページを分ける
 if (ENTRY !== 'student') {
   const label = ENTRY === 'owner' ? '管理者' : ENTRY === 'trial' ? '体験' : '教室';
-  const name = `一問一答 ${label}`;
-  document.title = `写真一問一答（${label}）`;
+  const name = `DEPTH ${label}`;
+  document.title = `DEPTH（${label}）`;
   document.querySelector('link[rel=manifest]')?.setAttribute('href', `/manifest-${ENTRY}.webmanifest`);
   document.querySelector('meta[name=apple-mobile-web-app-title]')?.setAttribute('content', name);
 }

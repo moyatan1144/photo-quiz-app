@@ -113,7 +113,7 @@ export default function Login() {
   return (
     <div className="page login">
       <img src="/icon.svg" width={72} height={72} alt="" />
-      <h1>写真一問一答</h1>
+      <h1>DEPTH</h1>
       {HEAD[ENTRY]}
 
       {canJoin && (

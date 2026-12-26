@@ -1,6 +1,6 @@
 {
-  "name": "DEPTH（教室）",
-  "short_name": "DEPTH 教室",
+  "name": "一ア当九（教室）",
+  "short_name": "一ア当九 教室",
   "start_url": "/classroom",
   "scope": "/",
   "display": "standalone",

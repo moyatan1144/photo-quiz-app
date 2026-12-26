@@ -73,7 +73,7 @@ export default function NotifyPrompt() {
             <p>このままだと復習のお知らせが届きません。端末の設定でオンにしてください。</p>
             <ol className="small">
               {ios
-                ? <><li>iPhone の「設定」を開く</li><li>「通知」→ 一覧からこのアプリ（DEPTH）を選ぶ</li><li>「通知を許可」をオンにする</li></>
+                ? <><li>iPhone の「設定」を開く</li><li>「通知」→ 一覧からこのアプリ（一ア当九）を選ぶ</li><li>「通知を許可」をオンにする</li></>
                 : <><li>アドレスバー（またはアプリ情報）の 🔒・ⓘ を押す</li><li>「通知」を「許可」にする</li><li>このページを開き直す</li></>}
             </ol>
             <button className="btn" onClick={() => snoozeUntil(Date.now() + 7 * 864e5)}>わかった</button>

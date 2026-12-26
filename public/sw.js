@@ -25,7 +25,7 @@ self.addEventListener('push', (e) => {
   try { payload = e.data ? e.data.json() : {}; } catch { payload = { data: { body: e.data && e.data.text() } }; }
   const d = payload.data || {};
   const n = payload.notification || {};
-  const title = d.title || n.title || 'DEPTH';
+  const title = d.title || n.title || '一ア当九';
   e.waitUntil(self.registration.showNotification(title, {
     body: d.body || n.body || '',
     icon: '/icon-192.png',

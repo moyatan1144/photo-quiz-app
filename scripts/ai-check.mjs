@@ -8,7 +8,8 @@ const key = process.env.GEMINI_API_KEY;
 if (!key) { console.error('GEMINI_API_KEY がありません'); process.exit(1); }
 const models = (process.argv[2] || DEFAULT_MODEL).split(',').map((s) => s.trim()).filter(Boolean);
 const img = (name) => ({ mime: 'image/jpeg', data: readFileSync(new URL(`./fixtures/${name}`, import.meta.url)).toString('base64') });
-const parts = buildOcrParts([img('ocr-problem.jpg')], [img('ocr-answer.jpg')]);
+// アプリと同じく問題の写真だけ（解答の写真は送らない）
+const parts = buildOcrParts([img('ocr-problem.jpg')], []);
 let ok = false;
 
 for (const model of models) {

@@ -9,6 +9,8 @@ export interface UserDoc {
   role: Role;
   /** 体験：使える期限（登録から7日） */
   trialEndsAt?: number;
+  /** 暗記モード：テストモードのテスト日（この日まではテストモード。null/無し＝日常モード） */
+  testModeUntil?: string | null;
   /** 所属する教室（管理者は持たない。以前からの生徒・講師は管理者が教室に入れるまで空） */
   classroomId?: string;
   /** 登録に使ったコード */

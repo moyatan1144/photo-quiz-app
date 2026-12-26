@@ -10,7 +10,7 @@ import { addDays, formatDuration, todayJST } from '../lib/date';
 import { remindAvailable, sendRemind } from '../lib/remind';
 import { LEVELS, levelOf, nextEvent } from '../shared/levels.js';
 import { DEFAULT_SCORE } from '../shared/score.js';
-import { MODES, allowedModesOf, isActive } from '../shared/modes.js';
+import { MODES, allowedModesOf, isActive, studyModeOf } from '../shared/modes.js';
 import { updateUser } from '../lib/db';
 import FourWeekCalendar from '../components/FourWeekCalendar';
 import EventsEditor from '../components/EventsEditor';
@@ -107,6 +107,10 @@ export default function AdminStudent({ base }: { base: string }) {
 
       <section className="card stack">
         <h2>使えるモード</h2>
+        {(() => {
+          const sm = studyModeOf(u, todayJST());
+          return <p className="small">いまの暗記モード：<b>{sm.mode === 'test' ? `テストモード（${sm.until ? sm.until.slice(5).replace('-', '/') + 'のテストまで' : '体験'}）` : '日常モード'}</b></p>;
+        })()}
         {readOnly ? (
           <p className="small">{allowedModesOf(u).map((m: string) => (MODES as any)[m].label).join('・')}</p>
         ) : (

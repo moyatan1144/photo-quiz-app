@@ -239,3 +239,17 @@ export function trialDaysLeft(user, now = Date.now()) {
   const end = user.trialEndsAt ?? trialEndsAtFrom(user.createdAt ?? now);
   return Math.max(0, Math.ceil((end - now) / 864e5));
 }
+
+// ---- 暗記モード（生徒ごとのスイッチ：日常モード／テストモード） ----
+/**
+ * いまの暗記モード。テストモードの間に登録したものは「テスト前用」（テスト日に向けて詰めて回す）、
+ * 日常モードの間は「日頃用」（3週間のサイクル）で登録する。テスト日を過ぎたら自動で日常モードに戻る。
+ * 体験はいつもテストモード（1週間）
+ */
+export function studyModeOf(user, today) {
+  if (user?.role === 'trial') return { mode: 'test', until: null };
+  if (user?.testModeUntil && user.testModeUntil >= today) return { mode: 'test', until: user.testModeUntil };
+  return { mode: 'daily', until: null };
+}
+/** 暗記モードで登録するときのセットのモード */
+export const setModeFor = (studyMode) => (studyMode === 'test' ? 'pretest' : 'daily');

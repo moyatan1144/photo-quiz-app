@@ -253,3 +253,12 @@ table.habit th, table.habit td { padding: 0.35rem 0.2rem; border-bottom: 1px sol
 .subject-head { margin-top: 0.6rem; }
 .error.pre { white-space: pre-line; }
 .notice-card { border-left: 4px solid var(--accent, #2563eb); }
+/* 暗記モードのスイッチ */
+.mode-switch { display: flex; align-items: center; gap: 0.8rem; padding: 0.8rem 0.9rem; border-radius: 14px; border: 1px solid var(--line); background: #f0f9ff; }
+.mode-switch.test { background: #fff7ed; border-color: #fdba74; }
+.switch { position: relative; flex: 0 0 auto; width: 52px; height: 30px; border-radius: 15px; border: none; background: #cbd5e1; padding: 0; }
+.switch i { position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.3); transition: left .15s; }
+.switch.on { background: #f97316; }
+.switch.on i { left: 25px; }
+.switch:disabled { opacity: 0.5; }
+.mode-note.test { background: #fff7ed; border-color: #fdba74; }

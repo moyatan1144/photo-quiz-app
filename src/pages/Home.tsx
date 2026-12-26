@@ -7,6 +7,7 @@ import { isDue } from '../lib/srs';
 import type { Attempt, QuizSet, StudyEvent } from '../lib/types';
 import { isStandalone } from '../lib/pwa';
 import { openInstallGuide } from '../components/InstallGuide';
+import ModeSwitch from '../components/ModeSwitch';
 import { MODES, dailyFinalDay, trialDaysLeft } from '../shared/modes.js';
 import { DAY_BUDGET_MIN, isFullCheck, planDay, secPerQuestion } from '../shared/quiz.js';
 
@@ -62,6 +63,8 @@ export default function Home() {
         <h1>お知らせ</h1>
         {!isStandalone() && <button className="chip" onClick={openInstallGuide}>＋ホーム画面に追加</button>}
       </header>
+
+      <ModeSwitch />
 
       {user?.role === 'trial' && (
         <p className="notice small">🎟 体験中（あと{trialDaysLeft(user)}日）。使えるのは「撮影 → テスト前（1週間）」の復習です。ほかの画面は見るだけです。</p>

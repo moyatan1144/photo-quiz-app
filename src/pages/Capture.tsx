@@ -6,7 +6,8 @@ import { compressImage, shrinkPhoto } from '../lib/image';
 import CameraCapture from '../components/CameraCapture';
 import { aiAvailable, extractCandidates } from '../lib/ocr';
 import { addDays, todayJST } from '../lib/date';
-import { MODES, allowedModesOf, clampTestDay, cycleOf, pretestLabel, pretestPlan, PRETEST_CHOICES, PRETEST_MAX_DAYS, SAME_DAY_ROUNDS, SAME_DAY_GAP_MIN, TRIAL_PRETEST_DAYS } from '../shared/modes.js';
+import { MODES, allowedModesOf, clampTestDay, cycleOf, pretestLabel, pretestPlan, PRETEST_CHOICES, PRETEST_MAX_DAYS, SAME_DAY_ROUNDS, SAME_DAY_GAP_MIN, TRIAL_PRETEST_DAYS, setModeFor, studyModeOf } from '../shared/modes.js';
+import { Link } from 'react-router-dom';
 import { nextEvent } from '../shared/levels.js';
 import type { SetMode } from '../lib/types';
 
@@ -110,16 +111,20 @@ export default function Capture() {
   const [msg, setMsg] = useState('');
   const today = todayJST();
   const modes = allowedModesOf(user) as SetMode[];
-  const [mode, setMode] = useState<SetMode>(modes.includes('daily') ? 'daily' : modes[0]);
   const isTrial = user?.role === 'trial';
-  const [testDay, setTestDay] = useState(addDays(today, 7));
+  // 暗記モードのスイッチで登録のモードが決まる（テストモード→テスト前用、日常モード→日頃用）。受験用は許可があれば選べる
+  const sm = studyModeOf(user, today);
+  const primary: SetMode = modes.includes(setModeFor(sm.mode)) ? setModeFor(sm.mode) : modes[0];
+  const choices: SetMode[] = [primary, ...(primary !== 'exam' && modes.includes('exam') ? ['exam' as SetMode] : [])];
+  const [mode, setMode] = useState<SetMode>(primary);
+  const [testDay, setTestDay] = useState(sm.until ?? addDays(today, 7));
 
   // 2週間以内にテストの予定があれば、テスト前用のテスト日の初期値にする
   useEffect(() => {
     if (!user) return;
     listEvents(user.uid).then((evs) => {
       const ev = nextEvent(evs, today);
-      if (!isTrial && ev && ev.daysTo >= 1 && ev.daysTo <= PRETEST_MAX_DAYS) setTestDay(ev.start);
+      if (!isTrial && !sm.until && ev && ev.daysTo >= 1 && ev.daysTo <= PRETEST_MAX_DAYS) setTestDay(ev.start);
     });
   }, [user]);
 
@@ -188,7 +193,7 @@ export default function Capture() {
       // 科目ごとに1つの問題セットにする
       const groups = new Map<string, typeof selected>();
       for (const it of selected) groups.set(it.subject, [...(groups.get(it.subject) ?? []), it]);
-      const td = isTrial ? addDays(today, TRIAL_PRETEST_DAYS) : clampTestDay(today, testDay);
+      const td = isTrial ? addDays(today, TRIAL_PRETEST_DAYS) : clampTestDay(today, sm.until ?? testDay);
       const date = today.slice(5).replace('-', '/');
       const ids: string[] = [];
       for (const [subj, items] of groups) {
@@ -282,41 +287,22 @@ export default function Capture() {
 
           {status !== 'reading' && (
             <>
-              <fieldset className="seg">
-                <legend>モード</legend>
-                {(Object.keys(MODES) as SetMode[]).map((m) => (
-                  <button key={m} type="button" className={mode === m ? 'on' : ''} disabled={!modes.includes(m)} onClick={() => setMode(m)}>
-                    {MODES[m].label}
-                  </button>
-                ))}
-              </fieldset>
-              <p className="small muted">{MODES[mode].note}{isTrial ? '（体験では「テスト前」の1週間だけ使えます）' : modes.length < 3 && '（押せないモードは先生の許可が必要です）'}</p>
-              {mode === 'pretest' && (() => {
-                const days = Math.round((Date.parse(clampTestDay(today, testDay)) - Date.parse(today)) / 864e5);
-                const plan = pretestPlan(days).map((d) => addDays(today, d).slice(5).replace('-', '/'));
-                return (
-                  <div className="stack">
-                    <span>何日で覚える？</span>
-                    <div className="chips">
-                      {PRETEST_CHOICES.map((n) => (
-                        <button key={n} type="button" className={days === n ? 'on' : ''} disabled={isTrial && n !== TRIAL_PRETEST_DAYS} onClick={() => setTestDay(addDays(today, n))}>
-                          {pretestLabel(n)}
-                        </button>
-                      ))}
-                    </div>
-                    {/* テスト日が決まっているとき（例：10日後）だけ使う。カレンダーのテスト予定があれば自動で入る */}
-                    {!isTrial && <details className="small">
-                      <summary>テスト日を指定する{!PRETEST_CHOICES.includes(days) && `（${pretestLabel(days)}）`}</summary>
-                      <label>期日（テスト日）：今日〜2週間後
-                        <input type="date" value={testDay} min={today} max={addDays(today, PRETEST_MAX_DAYS)} onChange={(e) => setTestDay(e.target.value)} />
-                      </label>
-                    </details>}
-                    {days === 0
-                      ? <p className="small muted">今日のうちに{SAME_DAY_ROUNDS}回（{SAME_DAY_GAP_MIN}分くらいあけて）。3回目が最終チェックで、70%未満ならもう一度。</p>
-                      : <p className="small muted">今日 → {plan.join(' → ')}（最終チェック）。70%未満なら翌日もう一度。</p>}
-                  </div>
-                );
-              })()}
+              <div className={`card stack mode-note ${sm.mode}`}>
+                <b>{sm.mode === 'test' ? '🔥 テストモード中' : '🌱 日常モード中'} → 「{MODES[mode].label}」で登録します</b>
+                <span className="small muted">{MODES[mode].note}</span>
+                {mode === 'pretest' && (() => {
+                  const td = isTrial ? addDays(today, TRIAL_PRETEST_DAYS) : clampTestDay(today, sm.until ?? testDay);
+                  const days = Math.round((Date.parse(td) - Date.parse(today)) / 864e5);
+                  const plan = pretestPlan(days).map((d) => addDays(today, d).slice(5).replace('-', '/'));
+                  return days === 0
+                    ? <span className="small">テストは今日：今日のうちに{SAME_DAY_ROUNDS}回（{SAME_DAY_GAP_MIN}分くらいあけて）。3回目が最終チェックで、70%未満ならもう一度。</span>
+                    : <span className="small">テスト日 {td.slice(5).replace('-', '/')}（{pretestLabel(days)}）：今日 → {plan.join(' → ')}（最終チェック）。70%未満なら翌日もう一度。</span>;
+                })()}
+                {choices.length > 1 && (
+                  <label className="row small"><input type="checkbox" checked={mode === 'exam'} onChange={(e) => setMode(e.target.checked ? 'exam' : primary)} /> 受験用として登録する（月1回の確認まで続ける）</label>
+                )}
+                {!isTrial && <Link to="/settings" className="small">暗記モードの切り替えは設定から ›</Link>}
+              </div>
 
               {sections.length > 0 && (
                 <>

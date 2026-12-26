@@ -226,3 +226,26 @@ table.habit th, table.habit td { padding: 0.35rem 0.2rem; border-bottom: 1px sol
 .todo li.card { justify-content: flex-start; }
 .code { font-family: ui-monospace, monospace; letter-spacing: 0.1em; }
 .code-row button { white-space: nowrap; }
+/* アプリの中のカメラ */
+.camera { position: fixed; inset: 0; z-index: 1000; background: #000; color: #fff; display: flex; flex-direction: column; }
+.camera-top { display: flex; align-items: center; justify-content: space-between; padding: calc(env(safe-area-inset-top) + 0.6rem) 1rem 0.6rem; }
+.camera-text { background: none; border: none; color: #fff; font-size: 1rem; padding: 0.4rem; }
+.camera-text.strong { font-weight: 700; color: #93c5fd; }
+.camera-text:disabled { opacity: 0.35; }
+.camera-view { position: relative; flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
+.camera-view video { width: 100%; height: 100%; object-fit: contain; }
+.camera-wait { position: absolute; }
+.camera-flash { position: absolute; inset: 0; background: #fff; opacity: 0.85; }
+.camera-shots { display: flex; gap: 0.6rem; overflow-x: auto; padding: 0.8rem 1rem 0.5rem; }
+.camera-shot { position: relative; flex: 0 0 auto; }
+.camera-shot img { height: 4rem; width: 3rem; object-fit: cover; border-radius: 6px; }
+.camera-shot button { position: absolute; top: -8px; right: -8px; width: 22px; height: 22px; border-radius: 50%; border: none; background: rgba(0,0,0,.75); color: #fff; font-size: .8rem; }
+.camera-bottom { display: flex; flex-direction: column; align-items: center; gap: 0.5rem; padding: 0.8rem 1rem calc(env(safe-area-inset-bottom) + 1rem); text-align: center; font-size: .85rem; }
+.shutter { width: 72px; height: 72px; border-radius: 50%; background: #fff; border: 5px solid #94a3b8; }
+.shutter:active { transform: scale(0.94); }
+.shutter:disabled { opacity: 0.4; }
+/* 写真を選ぶ欄 */
+.pick-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
+.pick-btns .btn { display: flex; flex-direction: column; align-items: center; gap: 0.15rem; padding: 0.9rem 0.4rem; }
+.pick-btns .btn small { font-size: 0.72rem; color: var(--muted, #64748b); font-weight: 400; }
+.thumb .num { position: absolute; top: 4px; left: 4px; min-width: 22px; height: 22px; border-radius: 11px; background: rgba(0,0,0,.6); color: #fff; font-size: .75rem; display: flex; align-items: center; justify-content: center; padding: 0 5px; }

@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth';
 import { createSet, listEvents } from '../lib/db';
-import { compressImage } from '../lib/image';
+import { compressImage, shrinkPhoto } from '../lib/image';
+import CameraCapture from '../components/CameraCapture';
 import { aiAvailable, extractCandidates } from '../lib/ocr';
 import { addDays, todayJST } from '../lib/date';
 import { MODES, allowedModesOf, clampTestDay, cycleOf, pretestLabel, pretestPlan, PRETEST_CHOICES, PRETEST_MAX_DAYS, SAME_DAY_ROUNDS, SAME_DAY_GAP_MIN, TRIAL_PRETEST_DAYS } from '../shared/modes.js';
@@ -15,37 +16,71 @@ interface Sec { title: string; items: Item[]; checked: boolean }
 const SUBJECTS = ['国語', '数学', '英語', '理科', '社会', 'その他'];
 const MAX_PHOTOS = 6;
 
-/** 写真を選ぶ欄（カメラで撮る・アルバムから何枚でも） */
-function PhotoPicker({ label, note, photos, setPhotos }: { label: string; note: string; photos: string[]; setPhotos: (p: string[]) => void }) {
-  const camRef = useRef<HTMLInputElement>(null);
+/**
+ * 写真を選ぶ欄：アプリの中のカメラで続けて撮る・アルバムからまとめて選ぶ（max 枚まで）。
+ * 足すときにスマホの中で小さくしてから持つ（AI に送る時間を短くする）
+ */
+function PhotoPicker({ label, hint, photos, setPhotos, max = MAX_PHOTOS }: {
+  label: string; hint: string; photos: string[]; setPhotos: (p: string[]) => void; max?: number;
+}) {
   const pickRef = useRef<HTMLInputElement>(null);
-  async function add(files: FileList | null) {
-    if (!files?.length) return;
-    // AI が小さい文字も読めるように少し大きめで送る（保存用は別に小さくする）
-    const imgs = await Promise.all([...files].slice(0, MAX_PHOTOS - photos.length).map((f) => compressImage(f, 1600, 0.8)));
-    setPhotos([...photos, ...imgs]);
+  const camFallbackRef = useRef<HTMLInputElement>(null);
+  const [camera, setCamera] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState('');
+  const full = photos.length >= max;
+
+  async function add(files: Blob[]) {
+    setNote('');
+    if (!files.length) return;
+    const room = max - photos.length;
+    const take = files.slice(0, room);
+    setBusy(true);
+    try {
+      const imgs = await Promise.all(take.map((f) => shrinkPhoto(f)));
+      setPhotos([...photos, ...imgs]);
+      if (files.length > room) setNote(`写真は${max}枚までです。${take.length}枚だけ足しました。`);
+    } finally { setBusy(false); }
   }
+  function cameraFailed() {
+    setCamera(false);
+    setNote('カメラの使用が許可されていません。スマホのカメラで1枚ずつ撮ってください。');
+    camFallbackRef.current?.click();
+  }
+  const fromInput = (e: React.ChangeEvent<HTMLInputElement>) => { add([...(e.target.files ?? [])]); e.target.value = ''; };
+
   return (
     <section className="card stack">
-      <h2>{label}（{photos.length}枚）</h2>
-      <p className="small muted">{note}</p>
-      {photos.length > 0 && (
-        <div className="thumbs">
-          {photos.map((p, i) => (
-            <div key={i} className="thumb">
-              <img src={p} alt={`${label} ${i + 1}`} />
-              <button aria-label="削除" onClick={() => setPhotos(photos.filter((_, j) => j !== i))}>✕</button>
-            </div>
-          ))}
-        </div>
+      <h2>{label}（{photos.length}/{max}枚）</h2>
+      {photos.length === 0 ? <p className="small muted">{hint}</p> : (
+        <>
+          <div className="thumbs">
+            {photos.map((p, i) => (
+              <div key={i} className="thumb">
+                <img src={p} alt={`${label} ${i + 1}`} />
+                <span className="num">{i + 1}</span>
+                <button aria-label="外す" onClick={() => setPhotos(photos.filter((_, j) => j !== i))}>×</button>
+              </div>
+            ))}
+          </div>
+          <p className="small muted">文字がはっきり写っているか確認してください。</p>
+        </>
       )}
-      <input ref={camRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { add(e.target.files); e.target.value = ''; }} />
-      <input ref={pickRef} type="file" accept="image/*" multiple hidden onChange={(e) => { add(e.target.files); e.target.value = ''; }} />
-      {photos.length < MAX_PHOTOS && (
-        <div className="row">
-          <button className="btn grow" onClick={() => camRef.current?.click()}>📷 撮る</button>
-          <button className="btn grow" onClick={() => pickRef.current?.click()}>🖼 写真を選ぶ</button>
-        </div>
+      {busy && <p className="small">写真を小さくしています…</p>}
+      {note && <p className="small error">{note}</p>}
+      <input ref={pickRef} type="file" accept="image/*" multiple hidden onChange={fromInput} />
+      <input ref={camFallbackRef} type="file" accept="image/*" capture="environment" hidden onChange={fromInput} />
+      <div className="pick-btns">
+        <button className="btn" disabled={full || busy} onClick={() => { setNote(''); setCamera(true); }}>
+          <span>📷 {photos.length ? '続きを撮る' : 'カメラで撮る'}</span><small>続けて何枚も撮れる</small>
+        </button>
+        <button className="btn" disabled={full || busy} onClick={() => pickRef.current?.click()}>
+          <span>🖼️ {photos.length ? '写真を足す' : '写真を選ぶ'}</span><small>何枚でもまとめて選べる</small>
+        </button>
+      </div>
+      {camera && (
+        <CameraCapture max={max - photos.length} label={label.replace(/の写真$/, '')} onFail={cameraFailed}
+          onDone={(shots) => { setCamera(false); add(shots); }} />
       )}
     </section>
   );
@@ -126,7 +161,8 @@ export default function Capture() {
     try {
       // 保存用は1枚目の問題の写真をさらに小さく（Firestore 1MB制限）
       const blob = await (await fetch(problems[0])).blob();
-      const thumb = await compressImage(blob, 900, 0.6);
+      // 読めない形式（HEIC を読めないブラウザなど）のときは写真なしで保存する
+      const thumb = await compressImage(blob, 900, 0.6).catch(() => '');
       const newId = await createSet(user.uid, config, {
         title: title || '無題', subject: subject || 'その他', image: thumb, mode,
         ...(mode === 'pretest' ? { testDay: isTrial ? addDays(today, TRIAL_PRETEST_DAYS) : clampTestDay(today, testDay) } : {}),
@@ -159,8 +195,8 @@ export default function Capture() {
             {aiAvailable ? '解いた問題の写真と、答え（解答・模範解答）の写真を入れてください。AIが小単元ごとに4択の問題を作ります。解答欄が空欄の問題は作りません。'
               : 'AI読み取りがまだ設定されていません（先生に伝えてください）。写真を見ながら問題と答えを入力できます。'}
           </p>
-          <PhotoPicker label="問題の写真" note="解いた問題集・プリント・ノートなど。何枚でも（6枚まで）" photos={problems} setPhotos={setProblems} />
-          <PhotoPicker label="解答の写真" note="答えのページ・模範解答。何枚でも（6枚まで）。無いときは赤ペンの訂正などから作ります" photos={answers} setPhotos={setAnswers} />
+          <PhotoPicker label="問題の写真" hint={`解いた問題集・プリント・ノートが全部写るように撮ってください。長いときは、続きを${MAX_PHOTOS}枚まで足せます。`} photos={problems} setPhotos={setProblems} />
+          <PhotoPicker label="解答の写真" hint={`答えのページ・模範解答を撮ってください（${MAX_PHOTOS}枚まで）。無いときは赤ペンの訂正などから作ります。`} photos={answers} setPhotos={setAnswers} />
           {status === 'reading' ? <p className="card center">AIが問題を作っています…（写真が多いと1分ほどかかります）</p> : (
             <button className="btn primary big" disabled={!problems.length} onClick={read}>
               {aiAvailable ? 'AIで問題を作る' : '入力に進む'}

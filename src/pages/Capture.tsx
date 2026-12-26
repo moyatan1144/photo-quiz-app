@@ -98,6 +98,8 @@ export default function Capture() {
   const [cur, setCur] = useState(SUBJECTS[0]);
   const [progress, setProgress] = useState<Record<string, 'reading' | 'done' | 'error'>>({});
   const [titles, setTitles] = useState<Record<string, string>>({});
+  /** 「今日の分は全部撮りましたか？」の確認 */
+  const [confirming, setConfirming] = useState(false);
   const [sections, setSections] = useState<Sec[] | null>(null);
   const [blank, setBlank] = useState(0);
   const [excluded, setExcluded] = useState(0);
@@ -248,9 +250,28 @@ export default function Capture() {
               </ul>
             </div>
           ) : (
-            <button className="btn primary big" disabled={!totalPhotos} onClick={read}>
-              {aiAvailable ? `AIで問題を作る${subjectsWithPhotos.length > 1 ? `（${subjectsWithPhotos.length}科目）` : ''}` : '入力に進む'}
-            </button>
+            <>
+              <button className="btn primary big" disabled={!totalPhotos} onClick={() => setConfirming(true)}>
+                今日の分をまとめて登録{subjectsWithPhotos.length > 0 && `（${subjectsWithPhotos.length}科目・${totalPhotos}枚）`}
+              </button>
+              <p className="small muted center">科目を切り替えて全部撮ってから押してください。撮った写真は科目を切り替えても残ります。</p>
+            </>
+          )}
+          {confirming && (
+            <div className="modal-bg" onClick={() => setConfirming(false)}>
+              <div className="modal stack" onClick={(e) => e.stopPropagation()}>
+                <h2>今日の分は全部撮りましたか？</h2>
+                <ul className="list">
+                  {subjectsWithPhotos.map((x) => <li key={x} className="row between"><b>{x}</b><span>{photos[x].length}枚</span></li>)}
+                </ul>
+                <p className="small muted">
+                  {SUBJECTS.filter((x) => !photos[x]?.length && x !== 'その他').join('・')}{SUBJECTS.some((x) => !photos[x]?.length && x !== 'その他') && ' はまだ撮っていません。'}
+                  {aiAvailable ? 'OK を押すと、科目ごとに AI が問題を作ります（1〜2分）。' : 'OK を押すと、問題と答えの入力に進みます。'}
+                </p>
+                <button className="btn primary big" onClick={() => { setConfirming(false); read(); }}>OK（問題を作る）</button>
+                <button className="btn" onClick={() => setConfirming(false)}>まだ撮る</button>
+              </div>
+            </div>
           )}
           {msg && <p className="error pre">{msg}</p>}
         </>

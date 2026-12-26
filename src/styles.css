@@ -224,3 +224,5 @@ table.habit th, table.habit td { padding: 0.35rem 0.2rem; border-bottom: 1px sol
 .todo .card { display: flex; flex-direction: row; align-items: center; justify-content: space-between; text-align: left; gap: 0.6rem; }
 .todo .card > .row { flex-direction: row; align-items: center; justify-content: flex-start; text-align: left; flex: 1; }
 .todo li.card { justify-content: flex-start; }
+.code { font-family: ui-monospace, monospace; letter-spacing: 0.1em; }
+.code-row button { white-space: nowrap; }

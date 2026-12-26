@@ -6,6 +6,7 @@ import { todayJST } from '../lib/date';
 import { roleOf, ROLE_LABEL } from '../lib/roles';
 import { DEFAULT_SCORE } from '../shared/score.js';
 import type { Classroom, UserDoc } from '../lib/types';
+import TrialCodes from '../components/TrialCodes';
 
 /** 管理者：教室の一覧・教室を作る・所属のない人を教室に入れる */
 export default function OwnerHome() {
@@ -89,6 +90,8 @@ export default function OwnerHome() {
         <button className="btn primary" disabled={busy}>{busy ? '作成中…' : '作る'}</button>
         <p className="small muted">作ると、教室用・講師用・生徒用のコードができます。教室を開いて「アカウント」タブで見られます。</p>
       </form>
+
+      <TrialCodes users={users} />
 
       {unassigned.length > 0 && rooms && rooms.length > 0 && (
         <section className="card stack">

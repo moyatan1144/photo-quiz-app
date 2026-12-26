@@ -6,9 +6,9 @@ import { db } from '../firebase';
 import { AppConfig, DEFAULT_CONFIG } from './config';
 import { todayJST } from './date';
 import { applyAnswer } from './srs';
-import { initialFor, isActive, scheduleAfter } from '../shared/modes.js';
+import { initialFor, isActive, scheduleAfter, trialEndsAtFrom } from '../shared/modes.js';
 import { isRemembered } from '../shared/quiz.js';
-import type { Role, Classroom, ClassroomCodes, SetMode, Attempt, Mark, Presence, Question, QuizSet, UserDoc, AdminAlert, TestType, StudyEvent, DailyRecord, IntensityLog } from './types';
+import type { Role, Classroom, ClassroomCodes, SetMode, Attempt, Mark, Presence, Question, QuizSet, UserDoc, AdminAlert, TestType, StudyEvent, DailyRecord, IntensityLog, TrialCode } from './types';
 import { levelOf, rescheduleSet } from '../shared/levels.js';
 import { backToDigital } from '../shared/memory.js';
 
@@ -65,8 +65,10 @@ export async function joinWithCode(
   const u: UserDoc = {
     uid, email, displayName: displayName.trim() || email.split('@')[0], role: found.role,
     classroomId: found.classroomId, joinCode: c,
-    notifyHours: found.role === 'student' ? DEFAULT_CONFIG.defaultNotifyHours : [], fcmTokens: [], installed: false,
+    notifyHours: found.role === 'student' || found.role === 'trial' ? DEFAULT_CONFIG.defaultNotifyHours : [], fcmTokens: [], installed: false,
     createdAt: Date.now(), lastActiveAt: Date.now(),
+    // 体験は登録から7日間だけ使える
+    ...(found.role === 'trial' ? { trialEndsAt: trialEndsAtFrom(Date.now()) } : {}),
   };
   // コードは正しいが保存できないとき（古い画面のまま・電波など）はコード違いと区別する
   const timeout = new Promise<never>((_, ng) => setTimeout(() => ng(Object.assign(new Error('timeout'), { code: 'timeout' })), 15000));
@@ -250,6 +252,30 @@ export async function saveResult(
   await refreshSummary(uid, true);
   result.becameWeak = becameWeak.size;
   return result;
+}
+
+// ---- 体験会コード（管理者だけ。教室とは関係しない） ----
+/** 体験会コードを作る（参加者みんなで同じコードを使う。登録した日から7日間） */
+export async function createTrialCode(label: string): Promise<string> {
+  for (let tries = 0; tries < 3; tries++) {
+    const code = randomCode();
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'joinCodes', code), { classroomId: '', role: 'trial', createdAt: Date.now() });
+    batch.set(doc(db, 'trialCodes', code), { code, label: label.trim() || '体験会', createdAt: Date.now() });
+    try { await batch.commit(); return code; } catch (e) { if (tries === 2) throw e; }
+  }
+  throw new Error('コードを作れませんでした');
+}
+export async function listTrialCodes(): Promise<TrialCode[]> {
+  const snap = await getDocs(query(collection(db, 'trialCodes'), orderBy('createdAt', 'desc')));
+  return snap.docs.map((d) => d.data() as TrialCode);
+}
+/** 体験会コードを止める（これから登録できなくなる。登録済みの人は期限まで使える） */
+export async function deleteTrialCode(code: string) {
+  const batch = writeBatch(db);
+  batch.delete(doc(db, 'joinCodes', code));
+  batch.delete(doc(db, 'trialCodes', code));
+  await batch.commit();
 }
 
 /** 受験用：覚えて不要になったセットを生徒が消す（記録は残す） */

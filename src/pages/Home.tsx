@@ -8,7 +8,7 @@ import type { QuizSet } from '../lib/types';
 import { isStandalone } from '../lib/pwa';
 import { openInstallGuide } from '../components/InstallGuide';
 import IntensityBadge from '../components/IntensityBadge';
-import { MODES, dailyFinalDay } from '../shared/modes.js';
+import { MODES, dailyFinalDay, trialDaysLeft } from '../shared/modes.js';
 import { DAY_BUDGET_MIN, isFullCheck, planDay, secPerQuestion } from '../shared/quiz.js';
 
 const hhmm = (t: number) => new Date(t).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Tokyo' });
@@ -57,9 +57,13 @@ export default function Home() {
         {!isStandalone() && <button className="chip" onClick={openInstallGuide}>＋ホーム画面に追加</button>}
       </header>
 
-      {user && <Link to="/calendar"><IntensityBadge user={user} /></Link>}
+      {user && user.role !== 'trial' && <Link to="/calendar"><IntensityBadge user={user} /></Link>}
 
-      {isWeeklyDay && weeklyCount > 0 && (
+      {user?.role === 'trial' && (
+        <p className="notice small">🎟 体験中（あと{trialDaysLeft(user)}日）。使えるのは「撮影 → テスト前（1週間）」の復習です。ほかの画面は見るだけです。</p>
+      )}
+
+      {isWeeklyDay && weeklyCount > 0 && user?.role !== 'trial' && (
         <Link to="/setup/weekly" className="card accent">
           <b>今週のまとめテスト</b>
           <span>2回以上ミスした問題 {weeklyCount}問 から出題</span>

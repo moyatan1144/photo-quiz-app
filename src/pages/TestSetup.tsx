@@ -30,7 +30,9 @@ export default function TestSetup() {
       <p className="muted small">
         {type === 'weak' ? '苦手リストの問題から出題します。' : `累計${config.weeklyMinMiss}回以上まちがえた問題から出題します。`}
       </p>
-      {qs.length === 0 ? <p>対象の問題がありません。</p> : (
+      {user?.role === 'trial' ? (
+        <p className="notice">体験では使えません。体験で使えるのは「撮影 → テスト前（1週間）」の復習です。</p>
+      ) : qs.length === 0 ? <p>対象の問題がありません。</p> : (
         <>
           <label>科目
             <select value={subject} onChange={(e) => setSubject(e.target.value)}>

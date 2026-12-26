@@ -18,6 +18,7 @@ const AdminStudent = lazy(() => import('./pages/AdminStudent'));
 const OwnerHome = lazy(() => import('./pages/OwnerHome'));
 import InstallGuide from './components/InstallGuide';
 import NotifyPrompt from './components/NotifyPrompt';
+import { trialDaysLeft } from './shared/modes.js';
 import JoinClass from './pages/JoinClass';
 
 /** 管理者が1つの教室を開いたとき */
@@ -78,13 +79,22 @@ function Shell() {
       </Message>
     );
   }
+  // 体験：7日間が過ぎたら使えない
+  const daysLeft = trialDaysLeft(user);
+  if (daysLeft === 0)
+    return (
+      <Message title="体験期間が終わりました">
+        <p>7日間の体験は終わりました。ご利用ありがとうございました。</p>
+        <p>続けて使いたいときは、教室の先生に相談してください。</p>
+      </Message>
+    );
   if (ENTRY === 'classroom' && !user.classroomId)
     return <Message title="教室用のページ"><p>このアカウントはまだどの教室にも入っていません。管理者に連絡してください。</p></Message>;
 
   const inTest = loc.pathname.startsWith('/test/');
   const bar = !inTest && (
     <div className={`rolebar role-${role}`}>
-      <span>{ROLE_LABEL[role] ?? role}{classroomName && `・${classroomName}`}</span>
+      <span>{ROLE_LABEL[role] ?? role}{classroomName && `・${classroomName}`}{daysLeft !== null && `・あと${daysLeft}日`}</span>
       <span className="muted">{user.displayName}</span>
     </div>
   );

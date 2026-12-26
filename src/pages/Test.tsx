@@ -91,7 +91,7 @@ export default function Test() {
       score: 0, durationSec: Math.round((Date.now() - startedAt) / 1000), aborted: true,
       startedAt, finishedAt: Date.now(),
     }).catch(() => {});
-    if (answered > 0) reportAbortToAdmin(user.uid, user.displayName, type, user.classroomId ?? '').catch(() => {});
+    if (answered > 0 && user.role !== 'trial') reportAbortToAdmin(user.uid, user.displayName, type, user.classroomId ?? '').catch(() => {});
     setPresence(user.uid, { name: user.displayName, status: 'idle', classroomId: user.classroomId ?? '' }).catch(() => {});
   }, [user, results, qs, startedAt, type, setId]);
 
@@ -144,7 +144,7 @@ export default function Test() {
         type, setId, total: qs.length, correct: t.o, score, durationSec: sec, aborted: false,
         marks: { o: t.o, t: t.t, x: t.x }, points: t.points,
         startedAt, finishedAt: Date.now(),
-      }, set ?? undefined, nc, { name: user.displayName, classroomId: user.classroomId ?? '' });
+      }, set ?? undefined, nc, user.role === 'trial' ? undefined : { name: user.displayName, classroomId: user.classroomId ?? '' });
       const fresh = set ? await getSet(user.uid, set.id) : null;
       setFinalScore({ score, sec, nextCount: nc, nextDue: fresh?.nextDue, fresh, becameWeak: r.becameWeak, graduated: r.graduated, finalFailed: r.finalFailed, becameSuperWeak: r.becameSuperWeak, leftWeak: r.leftWeak });
     } finally {

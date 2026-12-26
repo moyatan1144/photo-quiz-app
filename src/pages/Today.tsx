@@ -55,7 +55,7 @@ export default function Today() {
       label: <>📷 今日の問題を撮影して登録</>,
       sub: captured.length ? `${captured.length}セット登録しました` : '解いた問題と答えの写真を撮ろう',
     },
-    ...(isWeeklyDay && weeklyCount > 0 ? [{
+    ...(isWeeklyDay && weeklyCount > 0 && user?.role !== 'trial' ? [{
       key: 'weekly', done: weeklyDone, to: '/setup/weekly',
       label: <>📝 今週のまとめテスト</>, sub: `2回以上ミスした問題 ${weeklyCount}問から`,
     }] : []),

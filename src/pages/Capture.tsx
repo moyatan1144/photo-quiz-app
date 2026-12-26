@@ -5,7 +5,7 @@ import { createSet, listEvents } from '../lib/db';
 import { compressImage } from '../lib/image';
 import { aiAvailable, extractCandidates } from '../lib/ocr';
 import { addDays, todayJST } from '../lib/date';
-import { MODES, allowedModesOf, clampTestDay, cycleOf, pretestLabel, pretestPlan, PRETEST_CHOICES, PRETEST_MAX_DAYS, SAME_DAY_ROUNDS, SAME_DAY_GAP_MIN } from '../shared/modes.js';
+import { MODES, allowedModesOf, clampTestDay, cycleOf, pretestLabel, pretestPlan, PRETEST_CHOICES, PRETEST_MAX_DAYS, SAME_DAY_ROUNDS, SAME_DAY_GAP_MIN, TRIAL_PRETEST_DAYS } from '../shared/modes.js';
 import { nextEvent } from '../shared/levels.js';
 import type { SetMode } from '../lib/types';
 
@@ -67,6 +67,7 @@ export default function Capture() {
   const today = todayJST();
   const modes = allowedModesOf(user) as SetMode[];
   const [mode, setMode] = useState<SetMode>(modes.includes('daily') ? 'daily' : modes[0]);
+  const isTrial = user?.role === 'trial';
   const [testDay, setTestDay] = useState(addDays(today, 7));
 
   // 2週間以内にテストの予定があれば、テスト前用のテスト日の初期値にする
@@ -74,7 +75,7 @@ export default function Capture() {
     if (!user) return;
     listEvents(user.uid).then((evs) => {
       const ev = nextEvent(evs, today);
-      if (ev && ev.daysTo >= 1 && ev.daysTo <= PRETEST_MAX_DAYS) setTestDay(ev.start);
+      if (!isTrial && ev && ev.daysTo >= 1 && ev.daysTo <= PRETEST_MAX_DAYS) setTestDay(ev.start);
     });
   }, [user]);
 
@@ -128,12 +129,12 @@ export default function Capture() {
       const thumb = await compressImage(blob, 900, 0.6);
       const newId = await createSet(user.uid, config, {
         title: title || '無題', subject: subject || 'その他', image: thumb, mode,
-        ...(mode === 'pretest' ? { testDay: clampTestDay(today, testDay) } : {}),
+        ...(mode === 'pretest' ? { testDay: isTrial ? addDays(today, TRIAL_PRETEST_DAYS) : clampTestDay(today, testDay) } : {}),
         items: selected.map(({ question, answer, choices, section }: Item & { section?: string }) => ({
           question: question.trim(), answer: answer.trim(), ...(choices?.length ? { choices } : {}), ...(section ? { section } : {}),
         })),
       });
-      const td = clampTestDay(today, testDay);
+      const td = isTrial ? addDays(today, TRIAL_PRETEST_DAYS) : clampTestDay(today, testDay);
       const fin = addDays(today, cycleOf(config.dailyCycle).finalDay).slice(5).replace('-', '/');
       alert(mode === 'pretest'
         ? td === today
@@ -182,7 +183,7 @@ export default function Capture() {
                   </button>
                 ))}
               </fieldset>
-              <p className="small muted">{MODES[mode].note}{modes.length < 3 && '（押せないモードは先生の許可が必要です）'}</p>
+              <p className="small muted">{MODES[mode].note}{isTrial ? '（体験では「テスト前」の1週間だけ使えます）' : modes.length < 3 && '（押せないモードは先生の許可が必要です）'}</p>
               {mode === 'pretest' && (() => {
                 const days = Math.round((Date.parse(clampTestDay(today, testDay)) - Date.parse(today)) / 864e5);
                 const plan = pretestPlan(days).map((d) => addDays(today, d).slice(5).replace('-', '/'));
@@ -191,18 +192,18 @@ export default function Capture() {
                     <span>何日で覚える？</span>
                     <div className="chips">
                       {PRETEST_CHOICES.map((n) => (
-                        <button key={n} type="button" className={days === n ? 'on' : ''} onClick={() => setTestDay(addDays(today, n))}>
+                        <button key={n} type="button" className={days === n ? 'on' : ''} disabled={isTrial && n !== TRIAL_PRETEST_DAYS} onClick={() => setTestDay(addDays(today, n))}>
                           {pretestLabel(n)}
                         </button>
                       ))}
                     </div>
                     {/* テスト日が決まっているとき（例：10日後）だけ使う。カレンダーのテスト予定があれば自動で入る */}
-                    <details className="small">
+                    {!isTrial && <details className="small">
                       <summary>テスト日を指定する{!PRETEST_CHOICES.includes(days) && `（${pretestLabel(days)}）`}</summary>
                       <label>期日（テスト日）：今日〜2週間後
                         <input type="date" value={testDay} min={today} max={addDays(today, PRETEST_MAX_DAYS)} onChange={(e) => setTestDay(e.target.value)} />
                       </label>
-                    </details>
+                    </details>}
                     {days === 0
                       ? <p className="small muted">今日のうちに{SAME_DAY_ROUNDS}回（{SAME_DAY_GAP_MIN}分くらいあけて）。3回目が最終チェックで、70%未満ならもう一度。</p>
                       : <p className="small muted">今日 → {plan.join(' → ')}（最終チェック）。70%未満なら翌日もう一度。</p>}

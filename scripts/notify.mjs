@@ -32,12 +32,14 @@ async function push(tokens, data) {
   return { sent: res.successCount, invalid };
 }
 
-const users = await db.collection('users').where('role', '==', 'student').get();
+// 体験（7日間）の人にも送る。期限が過ぎた人には送らない
+const users = await db.collection('users').where('role', 'in', ['student', 'trial']).get();
 let notified = 0;
 let noToken = 0;
 
 for (const u of users.docs) {
   const user = u.data();
+  if (user.role === 'trial' && !(user.trialEndsAt > Date.now())) continue;
   const notifyHours = user.notifyHours?.length ? user.notifyHours : cfg.defaultNotifyHours;
   // 設定した時刻を過ぎてから4時間以内の実行なら送る（GitHub の毎時は数時間おきにしか動かないため）
   const slot = slotToSend(notifyHours, hour, user.lastPushKey, today);

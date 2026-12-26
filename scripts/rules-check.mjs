@@ -30,6 +30,11 @@ await env.withSecurityRulesDisabled(async (c) => {
   await put('adminAlerts/b1', { uid: 'stuB', kind: 'aborted', read: false, classroomId: 'B' });
   await put('presence/stuA', { uid: 'stuA', classroomId: 'A', heartbeat: 1 });
   await put('presence/stuB', { uid: 'stuB', classroomId: 'B', heartbeat: 1 });
+  // 体験：期限内の trA と、期限が過ぎた trOld
+  await put('joinCodes/TRIAL1', { classroomId: '', role: 'trial' });
+  await put('trialCodes/TRIAL1', { code: 'TRIAL1', label: '体験会' });
+  await put('users/trA', { role: 'trial', classroomId: '', joinCode: 'TRIAL1', trialEndsAt: Date.now() + 3 * 864e5, displayName: '体験A' });
+  await put('users/trOld', { role: 'trial', classroomId: '', joinCode: 'TRIAL1', trialEndsAt: Date.now() - 864e5, displayName: '体験おわり' });
 });
 const as = (uid) => env.authenticatedContext(uid).firestore();
 const [own, legacy, roomA, teaA, offA, stuA] = ['own', 'legacy', 'roomA', 'teaA', 'offA', 'stuA'].map(as);
@@ -107,6 +112,24 @@ const checks = [
   ['生徒は通知済み（pushed: true）にはできない', () => assertFails(addDoc(collection(stuA, 'adminAlerts'), { uid: 'stuA', kind: 'final_failed', read: false, pushed: true, classroomId: 'A' }))],
   ['生徒は要注意（low_score）は作れない', () => assertFails(addDoc(collection(stuA, 'adminAlerts'), { uid: 'stuA', kind: 'low_score', read: false, classroomId: 'A' }))],
   ['生徒はほかの教室あてには記録できない', () => assertFails(addDoc(collection(stuA, 'adminAlerts'), { uid: 'stuA', kind: 'aborted', read: false, classroomId: 'B' }))],
+  // 体験
+  ['体験会コードで体験として登録できる（7日）', () => assertSucceeds(join('t1', { role: 'trial', classroomId: '', joinCode: 'TRIAL1', trialEndsAt: Date.now() + 7 * 864e5 }))],
+  ['体験の期限を7日より長くはできない', () => assertFails(join('t2', { role: 'trial', classroomId: '', joinCode: 'TRIAL1', trialEndsAt: Date.now() + 30 * 864e5 }))],
+  ['体験の期限なしでは登録できない', () => assertFails(join('t3', { role: 'trial', classroomId: '', joinCode: 'TRIAL1' }))],
+  ['体験会コードで生徒にはなれない', () => assertFails(join('t4', { role: 'student', classroomId: '', joinCode: 'TRIAL1' }))],
+  ['生徒用コードで体験にはなれない', () => assertFails(join('t5', { role: 'trial', classroomId: 'A', joinCode: 'STUAAA', trialEndsAt: Date.now() + 864e5 }))],
+  ['体験は自分で期限を延ばせない', () => assertFails(updateDoc(doc(as('trA'), 'users/trA'), { trialEndsAt: Date.now() + 99 * 864e5 }))],
+  ['体験は自分で生徒にはなれない', () => assertFails(updateDoc(doc(as('trA'), 'users/trA'), { role: 'student' }))],
+  ['体験は期限内なら問題を作れる', () => assertSucceeds(setDoc(doc(as('trA'), 'users/trA/sets/x'), { title: 't' }))],
+  ['体験は期限が過ぎたら問題を作れない', () => assertFails(setDoc(doc(as('trOld'), 'users/trOld/sets/x'), { title: 't' }))],
+  ['体験は期限が過ぎたら記録を残せない', () => assertFails(addDoc(collection(as('trOld'), 'users/trOld/attempts'), { score: 1 }))],
+  ['教室は体験の人を見られない', () => assertFails(getDoc(doc(roomA, 'users/trA')))],
+  ['教室は体験の人の一覧を出せない', () => assertFails(usersOf(roomA, ''))],
+  ['教室は体験会コードを見られない', () => assertFails(getDoc(doc(roomA, 'trialCodes/TRIAL1')))],
+  ['教室は体験会コードを作れない', () => assertFails(setDoc(doc(roomA, 'joinCodes/TRIAL2'), { classroomId: '', role: 'trial' }))],
+  ['管理者は体験会コードを作れる', () => assertSucceeds(setDoc(doc(own, 'trialCodes/TRIAL3'), { code: 'TRIAL3', label: 'x' }))],
+  ['管理者は体験の人を見られる', () => assertSucceeds(getDoc(doc(own, 'users/trA')))],
+  ['体験は教室あての記録を作れない', () => assertFails(addDoc(collection(as('trA'), 'adminAlerts'), { uid: 'trA', kind: 'aborted', read: false, classroomId: '' }))],
   ['調整値は管理者だけ変えられる', () => assertFails(setDoc(doc(roomA, 'config/app'), { passRate: 0.1 }))],
 ];
 let ng = 0;

@@ -51,6 +51,7 @@ Authentication → Sign-in method で **メール/パスワード** と **Google
 - 生徒用：`https://<プロジェクトID>.web.app/`
 - 教室用：`https://<プロジェクトID>.web.app/classroom`（以前の `/admin` もこちらに入る）
 - 管理者用：`https://<プロジェクトID>.web.app/owner`
+- 体験用：`https://<プロジェクトID>.web.app/trial`（管理者ページの「体験会コード」で作ったコードを入れると、登録から7日間使える）
 
 ## ステップ5：AI読み取り（写真 → 一問一答）
 1. https://aistudio.google.com/apikey でキー作成 → GitHub Secrets `GEMINI_API_KEY`（キーはチャットに貼らない）

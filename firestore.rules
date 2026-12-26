@@ -23,6 +23,9 @@ service cloud.firestore {
     function canView(uid) { return isOwner() || isClassStaff(cidOf(uid)); }
     function canManage(uid) { return isOwner() || isClassAdmin(cidOf(uid)); }
     function codePath(code) { return /databases/$(database)/documents/joinCodes/$(code); }
+    // 体験（体験会コードで7日間）：期限内だけ自分のデータを書ける。教室には属さない
+    function trialOk() { return me().role != 'trial' || me().get('trialEndsAt', 0) > request.time.toMillis(); }
+    function writeSelf(uid) { return isSelf(uid) && hasMe() && trialOk(); }
 
     // 調整値（管理者のみ変更）
     match /config/{id} {
@@ -37,6 +40,10 @@ service cloud.firestore {
     match /classrooms/{cid} {
       allow read: if signedIn();
       allow write: if isOwner();
+    }
+    // 体験会コードの一覧（管理者だけ。教室とは関係しない）
+    match /trialCodes/{code} {
+      allow read, write: if isOwner();
     }
     // 教室ごとのコード（教室用・講師用・生徒用）。管理者とその教室だけが見られる
     match /classroomCodes/{cid} {
@@ -65,11 +72,16 @@ service cloud.firestore {
                     && exists(codePath(request.resource.data.joinCode))
                     && get(codePath(request.resource.data.joinCode)).data.role == request.resource.data.role
                     && get(codePath(request.resource.data.joinCode)).data.classroomId == request.resource.data.classroomId
-                    && request.resource.data.role in ['student', 'admin', 'teacher'];
+                    && request.resource.data.role in ['student', 'admin', 'teacher', 'trial']
+                    // 体験：教室なし・期限は登録から7日まで
+                    && (request.resource.data.role != 'trial'
+                        || (request.resource.data.get('classroomId', '') == ''
+                            && request.resource.data.trialEndsAt is number
+                            && request.resource.data.trialEndsAt <= request.time.toMillis() + 7 * 86400000 + 60000));
       // 本人：立場・所属・強度・スコア・AI提案・使えるモードは変えられない
       // 教室：自分の教室の人だけ。所属は変えられず、立場は講師の停止・再開だけ
       allow update: if (isSelf(uid) && !request.resource.data.diff(resource.data).affectedKeys()
-                          .hasAny(['role', 'classroomId', 'joinCode', 'intensity', 'score', 'scoreDay', 'aiSuggestion', 'lastRemindedAt', 'allowedModes']))
+                          .hasAny(['role', 'classroomId', 'joinCode', 'intensity', 'score', 'scoreDay', 'aiSuggestion', 'lastRemindedAt', 'allowedModes', 'trialEndsAt']))
                     || isOwner()
                     || (isClassAdmin(resource.data.get('classroomId', ''))
                         && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['classroomId', 'joinCode'])
@@ -80,20 +92,20 @@ service cloud.firestore {
       // 生徒が書くもの（問題セットは強度変更の引き直しで教室・管理者も書く）
       match /sets/{id} {
         allow read: if isSelf(uid) || canView(uid);
-        allow write: if isSelf(uid) || canManage(uid);
+        allow write: if writeSelf(uid) || canManage(uid);
       }
       match /questions/{id} {
         allow read: if isSelf(uid) || canView(uid);
-        allow write: if isSelf(uid);
+        allow write: if writeSelf(uid);
       }
       match /attempts/{id} {
         allow read: if isSelf(uid) || canView(uid);
-        allow create: if isSelf(uid);
+        allow create: if writeSelf(uid);
       }
       // テスト週間・入試：生徒も教室も入力できる
       match /events/{id} {
         allow read: if isSelf(uid) || canView(uid);
-        allow write: if isSelf(uid) || canManage(uid);
+        allow write: if writeSelf(uid) || canManage(uid);
       }
       // 習慣データ・強度の履歴：生徒は見るだけ（集計スクリプトと教室・管理者が書く）
       match /daily/{id} {
@@ -119,7 +131,7 @@ service cloud.firestore {
                     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
       allow delete: if isOwner();
       // 生徒が作れるのは自分の記録だけ：テストの中断、覚えられないままサイクルが終わった（final_failed）
-      allow create: if signedIn() && request.resource.data.uid == request.auth.uid
+      allow create: if signedIn() && hasMe() && me().role != 'trial' && request.resource.data.uid == request.auth.uid
                     && request.resource.data.kind in ['aborted', 'final_failed'] && request.resource.data.read == false
                     && request.resource.data.get('pushed', false) == false
                     && request.resource.data.get('classroomId', '') == myCid();

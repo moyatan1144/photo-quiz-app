@@ -9,6 +9,7 @@ const TEXT = {
   student: { title: '教室に参加する', lead: <>はじめての方は、教室で聞いた<b>生徒用コード</b>を入れてください。</>, ph: '例: AB12CD' },
   classroom: { title: '教室のアカウントを登録する', lead: <>管理者から受け取った<b>教室用コード</b>、または教室から受け取った<b>講師用コード</b>を入れてください。</>, ph: '例: KX7P2M' },
   owner: { title: '管理者用のページ', lead: null, ph: '' },
+  trial: { title: '体験をはじめる', lead: <>体験会で受け取った<b>体験会コード</b>を入れてください。登録した日から<b>7日間</b>使えます。</>, ph: '例: TR12AB' },
 };
 
 /** はじめてログインした人：コードを入れて登録する（生徒用は生徒、教室用は教室・講師） */
@@ -53,7 +54,7 @@ export default function JoinClass() {
     } catch (err: any) {
       clearPendingJoin(); // 下の入力欄で直してもらう
       setMsg(err?.message === 'code'
-        ? ENTRY === 'student' ? 'コードが違います。先生に確認してください。' : 'コードが違います。教室用・講師用のコードか確認してください。'
+        ? ENTRY === 'student' ? 'コードが違います。先生に確認してください。' : ENTRY === 'trial' ? '体験会コードが違うか、受付が終わっています。' : 'コードが違います。教室用・講師用のコードか確認してください。'
         : err?.code === 'timeout'
           ? 'コードは正しいのですが、時間内に登録できませんでした。電波の良いところで、ページを読み込み直してからもう一度お試しください。'
           : `コードは正しいのですが、登録できませんでした（${err?.code ?? err?.message ?? err}）。ページを読み込み直してからもう一度お試しください。続くときはこの文を先生に伝えてください。`);
@@ -71,8 +72,8 @@ export default function JoinClass() {
         <label>コード
           <input value={code} onChange={(e) => setCode(e.target.value)} autoCapitalize="characters" autoComplete="off" placeholder={t.ph} required />
         </label>
-        <label>{ENTRY === 'student' ? '名前（先生に表示されます）' : '名前（教室名や先生の名前）'}
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder={ENTRY === 'student' ? '例: 山田 太郎' : '例: 駅前教室 / 佐藤先生'} required />
+        <label>{ENTRY === 'student' || ENTRY === 'trial' ? '名前' : '名前（教室名や先生の名前）'}
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder={ENTRY === 'student' || ENTRY === 'trial' ? '例: 山田 太郎' : '例: 駅前教室 / 佐藤先生'} required />
         </label>
         {msg && <p className="error">{msg}</p>}
         <button className="btn primary" disabled={busy}>{busy ? '確認中…' : '登録する'}</button>

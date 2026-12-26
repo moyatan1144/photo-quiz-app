@@ -29,6 +29,7 @@ const HEAD: Record<Entry, React.ReactNode> = {
   student: <p className="muted">撮るだけで問題に。忘れる前に復習。</p>,
   classroom: <p className="notice">🏫 <b>教室用のページ</b>（教室・講師）</p>,
   owner: <p className="notice owner">🔑 <b>管理者用のページ</b>（教室の管理）</p>,
+  trial: <p className="notice">🎟 <b>体験用のページ</b>（体験会コードで7日間使えます）</p>,
 };
 
 /**
@@ -74,7 +75,7 @@ export default function Login() {
     }
   }
 
-  const codeLabel = ENTRY === 'student' ? '生徒用コード' : '教室用・講師用コード';
+  const codeLabel = ENTRY === 'student' ? '生徒用コード' : ENTRY === 'trial' ? '体験会コード' : '教室用・講師用コード';
 
   // ① コードと名前
   const next = (e: React.FormEvent) => {
@@ -124,10 +125,10 @@ export default function Login() {
 
       {joining && step === 1 && (
         <form onSubmit={next} className="stack">
-          <p className="small muted">① まず{ENTRY === 'student' ? '教室で聞いた' : '受け取った'}<b>{codeLabel}</b>と名前を入れます。コードはパスワードではありません。</p>
+          <p className="small muted">① まず{ENTRY === 'student' ? '教室で聞いた' : ENTRY === 'trial' ? '体験会で受け取った' : '受け取った'}<b>{codeLabel}</b>と名前を入れます。コードはパスワードではありません。</p>
           <input value={code} onChange={(e) => setCode(e.target.value)} placeholder={`${codeLabel}（例: AB12CD）`}
             autoCapitalize="characters" autoComplete="off" required />
-          <input placeholder={ENTRY === 'student' ? '名前（先生に表示されます）' : '名前（教室名や先生の名前）'} value={name} onChange={(e) => setName(e.target.value)} required />
+          <input placeholder={ENTRY === 'student' ? '名前（先生に表示されます）' : ENTRY === 'trial' ? '名前' : '名前（教室名や先生の名前）'} value={name} onChange={(e) => setName(e.target.value)} required />
           {err && <p className="error">{err}</p>}
           <button className="btn primary">次へ</button>
         </form>
@@ -171,7 +172,7 @@ export default function Login() {
       )}
 
       <div className="row center small entry-links">
-        {(['student', 'classroom', 'owner'] as Entry[]).filter((e) => e !== ENTRY).map((e) => (
+        {ENTRY !== 'trial' && (['student', 'classroom', 'owner'] as Entry[]).filter((e) => e !== ENTRY).map((e) => (
           <a key={e} className="link small muted" href={ENTRY_LABEL[e].path}>{ENTRY_LABEL[e].title}へ</a>
         ))}
       </div>

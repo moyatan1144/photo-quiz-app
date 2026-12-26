@@ -1,12 +1,14 @@
 /** admin=管理者（教室アカウント）、teacher=講師（閲覧のみ）、disabled=停止中 */
 /** owner=管理者（全教室） admin=教室 teacher=講師（教室を見るだけ） student=生徒 disabled=停止 */
-export type Role = 'owner' | 'student' | 'admin' | 'teacher' | 'disabled';
+export type Role = 'owner' | 'student' | 'admin' | 'teacher' | 'disabled' | 'trial';
 
 export interface UserDoc {
   uid: string;
   displayName: string;
   email: string;
   role: Role;
+  /** 体験：使える期限（登録から7日） */
+  trialEndsAt?: number;
   /** 所属する教室（管理者は持たない。以前からの生徒・講師は管理者が教室に入れるまで空） */
   classroomId?: string;
   /** 登録に使ったコード */
@@ -231,5 +233,12 @@ export interface StudyEvent {
   targetScore?: number | null;
   memo?: string;
   createdBy: 'student' | 'admin';
+  createdAt: number;
+}
+
+/** 体験会コード（管理者が作る。joinCodes にも role: 'trial' で入る） */
+export interface TrialCode {
+  code: string;
+  label: string;
   createdAt: number;
 }

@@ -221,6 +221,21 @@ export function isActive(set, today) {
  */
 export const DEFAULT_ALLOWED_MODES = ['daily', 'pretest'];
 export function allowedModesOf(user) {
+  // 体験：テスト前用（定期テスト用）の1週間だけ
+  if (user?.role === 'trial') return ['pretest'];
   const list = user?.allowedModes;
   return Array.isArray(list) && list.length ? Object.keys(MODES).filter((m) => list.includes(m)) : DEFAULT_ALLOWED_MODES;
+}
+
+// ---- 体験（体験会コードで7日間） ----
+export const TRIAL_DAYS = 7;
+/** 体験で選べるテスト前用の期間（1週間のみ） */
+export const TRIAL_PRETEST_DAYS = 7;
+/** 体験の期限（登録した時刻から7日） */
+export const trialEndsAtFrom = (createdAt) => createdAt + TRIAL_DAYS * 864e5;
+/** 体験の残り日数（0なら終わり）。体験でなければ null */
+export function trialDaysLeft(user, now = Date.now()) {
+  if (user?.role !== 'trial') return null;
+  const end = user.trialEndsAt ?? trialEndsAtFrom(user.createdAt ?? now);
+  return Math.max(0, Math.ceil((end - now) / 864e5));
 }

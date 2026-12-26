@@ -5,6 +5,9 @@ import { updateUser } from '../lib/db';
 import { enablePush, pushState, PushState } from '../lib/push';
 import { isStandalone } from '../lib/pwa';
 import { openInstallGuide } from '../components/InstallGuide';
+import { Link } from 'react-router-dom';
+import EventsEditor from '../components/EventsEditor';
+import IntensityBadge from '../components/IntensityBadge';
 
 
 const HOURS = Array.from({ length: 18 }, (_, i) => i + 5); // 5〜22時
@@ -17,6 +20,10 @@ export default function Settings() {
   const [msg, setMsg] = useState('');
 
   useEffect(() => { pushState().then(setPush); }, []);
+  // ホームの「テストの日程を入れよう」から来たときはその欄へ
+  useEffect(() => {
+    if (location.hash === '#events') setTimeout(() => document.getElementById('events')?.scrollIntoView({ behavior: 'smooth' }), 100);
+  }, []);
   if (!user) return null;
 
   const toggleHour = (h: number) => setHours(hours.includes(h) ? hours.filter((x) => x !== h) : [...hours, h].sort((a, b) => a - b));
@@ -55,6 +62,16 @@ export default function Settings() {
           </>
         )}
       </section>
+
+      {(user.role === 'student' || user.role === 'trial') && (
+        <section id="events" className="card stack">
+          <h2>テストの日程</h2>
+          <p className="small muted">定期テスト・入試の日を入れると、近づいたときに復習の強さを上げます。</p>
+          <EventsEditor uid={user.uid} by="student" />
+          <Link to="/calendar" className="row between small"><span>📅 カレンダーで見る</span><span className="muted">›</span></Link>
+          {user.role === 'student' && <IntensityBadge user={user} />}
+        </section>
+      )}
 
       <section className="card stack">
         <h2>プロフィール</h2>

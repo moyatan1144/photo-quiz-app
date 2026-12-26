@@ -11,35 +11,38 @@ import { nextEvent } from '../shared/levels.js';
 import type { SetMode } from '../lib/types';
 
 interface Item { question: string; answer: string; choices?: string[]; missed?: boolean }
-interface Sec { title: string; items: Item[]; checked: boolean }
+interface Sec { title: string; items: Item[]; checked: boolean; subject: string }
 
 const SUBJECTS = ['国語', '数学', '英語', '理科', '社会', 'その他'];
-const MAX_PHOTOS = 6;
+/** 1科目の写真の上限（1科目＝AIへの1回の送信） */
+const PER_SUBJECT = 5;
+/** 1回の登録の写真の合計の上限 */
+const MAX_TOTAL = 20;
 
 /**
  * 写真を選ぶ欄：アプリの中のカメラで続けて撮る・アルバムからまとめて選ぶ（max 枚まで）。
  * 足すときにスマホの中で小さくしてから持つ（AI に送る時間を短くする）
  */
-function PhotoPicker({ label, hint, photos, setPhotos, max = MAX_PHOTOS }: {
-  label: string; hint: string; photos: string[]; setPhotos: (p: string[]) => void; max?: number;
+function PhotoPicker({ label, hint, photos, setPhotos, max = PER_SUBJECT, limitNote }: {
+  label: string; hint: string; photos: string[]; setPhotos: (p: string[]) => void; max?: number; limitNote?: string;
 }) {
   const pickRef = useRef<HTMLInputElement>(null);
   const camFallbackRef = useRef<HTMLInputElement>(null);
   const [camera, setCamera] = useState(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
-  const full = photos.length >= max;
+  const full = max <= 0;
 
   async function add(files: Blob[]) {
     setNote('');
     if (!files.length) return;
-    const room = max - photos.length;
+    const room = max;
     const take = files.slice(0, room);
     setBusy(true);
     try {
       const imgs = await Promise.all(take.map((f) => shrinkPhoto(f)));
       setPhotos([...photos, ...imgs]);
-      if (files.length > room) setNote(`写真は${max}枚までです。${take.length}枚だけ足しました。`);
+      if (files.length > room) setNote(`${limitNote ?? `写真は${max}枚までです。`}${take.length}枚だけ足しました。`);
     } finally { setBusy(false); }
   }
   function cameraFailed() {
@@ -51,7 +54,7 @@ function PhotoPicker({ label, hint, photos, setPhotos, max = MAX_PHOTOS }: {
 
   return (
     <section className="card stack">
-      <h2>{label}（{photos.length}/{max}枚）</h2>
+      <h2>{label}（{photos.length}枚）</h2>
       {photos.length === 0 ? <p className="small muted">{hint}</p> : (
         <>
           <div className="thumbs">
@@ -67,6 +70,7 @@ function PhotoPicker({ label, hint, photos, setPhotos, max = MAX_PHOTOS }: {
         </>
       )}
       {busy && <p className="small">写真を小さくしています…</p>}
+      {full && !busy && <p className="small muted">{limitNote ?? `写真は${max}枚までです。`}</p>}
       {note && <p className="small error">{note}</p>}
       <input ref={pickRef} type="file" accept="image/*" multiple hidden onChange={fromInput} />
       <input ref={camFallbackRef} type="file" accept="image/*" capture="environment" hidden onChange={fromInput} />
@@ -79,7 +83,7 @@ function PhotoPicker({ label, hint, photos, setPhotos, max = MAX_PHOTOS }: {
         </button>
       </div>
       {camera && (
-        <CameraCapture max={max - photos.length} label={label.replace(/の写真$/, '')} onFail={cameraFailed}
+        <CameraCapture max={max} label={label.replace(/の写真$/, '')} onFail={cameraFailed}
           onDone={(shots) => { setCamera(false); add(shots); }} />
       )}
     </section>
@@ -89,14 +93,17 @@ function PhotoPicker({ label, hint, photos, setPhotos, max = MAX_PHOTOS }: {
 export default function Capture() {
   const { user, config } = useAuth();
   const nav = useNavigate();
-  const [problems, setProblems] = useState<string[]>([]);
-  const [answers, setAnswers] = useState<string[]>([]);
+  // 科目ごとの写真
+  const [photos, setPhotos] = useState<Record<string, string[]>>({});
+  const [cur, setCur] = useState(SUBJECTS[0]);
+  const [progress, setProgress] = useState<Record<string, 'reading' | 'done' | 'error'>>({});
+  const [titles, setTitles] = useState<Record<string, string>>({});
   const [sections, setSections] = useState<Sec[] | null>(null);
   const [blank, setBlank] = useState(0);
   const [excluded, setExcluded] = useState(0);
   const [manual, setManual] = useState<Item[]>([]);
+  /** 手で追加する問題の科目 */
   const [subject, setSubject] = useState('');
-  const [title, setTitle] = useState('');
   const [status, setStatus] = useState<'idle' | 'reading' | 'saving'>('idle');
   const [msg, setMsg] = useState('');
   const today = todayJST();
@@ -114,72 +121,97 @@ export default function Capture() {
     });
   }, [user]);
 
+  const subjectsWithPhotos = SUBJECTS.filter((x) => photos[x]?.length);
+  const totalPhotos = subjectsWithPhotos.reduce((n, x) => n + photos[x].length, 0);
+
   async function read() {
-    if (!problems.length) return;
+    if (!subjectsWithPhotos.length) return;
     setMsg('');
     const date = todayJST().slice(5).replace('-', '/');
+    setSubject(subjectsWithPhotos[0]);
     if (!aiAvailable) {
       setSections([]);
       setManual([{ question: '', answer: '' }]);
-      setTitle(`${date} の問題`);
+      setTitles(Object.fromEntries(subjectsWithPhotos.map((x) => [x, `${date} ${x}`])));
       return;
     }
     setStatus('reading');
-    try {
-      const r = await extractCandidates(problems, answers);
-      if (r.subject) setSubject(r.subject);
-      setSections(r.sections.map((s) => ({ ...s, checked: true })));
-      setBlank(r.blank);
-      setExcluded(r.excluded);
-      setTitle(`${date} ${r.sections.slice(0, 2).map((s) => s.title).join('・')}${r.sections.length > 2 ? ' ほか' : ''}`.trim());
-      if (r.sections.length === 0) { setMsg('問題を読み取れませんでした。手入力で追加できます。'); setManual([{ question: '', answer: '' }]); }
-    } catch (e: any) {
-      setMsg(e.message);
-      setSections([]);
-      setManual([{ question: '', answer: '' }]);
-      setTitle(`${date} の問題`);
-    } finally {
-      setStatus('idle');
+    setProgress(Object.fromEntries(subjectsWithPhotos.map((x) => [x, 'reading'])));
+    // 1科目ずつ別々に AI に送る（同時に送って待ち時間を短く。1回に送る写真は5枚まで）
+    const results = await Promise.all(subjectsWithPhotos.map(async (x) => {
+      try {
+        const r = await extractCandidates(photos[x], [], x);
+        setProgress((p) => ({ ...p, [x]: 'done' }));
+        return { x, r };
+      } catch (e: any) {
+        setProgress((p) => ({ ...p, [x]: 'error' }));
+        return { x, err: String(e.message ?? e) };
+      }
+    }));
+    const secs: Sec[] = [];
+    const errs: string[] = [];
+    const t: Record<string, string> = {};
+    let bl = 0, ex = 0;
+    for (const res of results) {
+      if ('err' in res) { errs.push(`${res.x}：${res.err}`); continue; }
+      const { x, r } = res;
+      secs.push(...r.sections.map((sec) => ({ ...sec, checked: true, subject: x })));
+      bl += r.blank; ex += r.excluded;
+      t[x] = `${date} ${x} ${r.sections.slice(0, 2).map((sec) => sec.title).join('・')}${r.sections.length > 2 ? ' ほか' : ''}`.trim();
+      if (!r.sections.length) errs.push(`${x}：問題を読み取れませんでした`);
     }
+    setSections(secs);
+    setBlank(bl); setExcluded(ex); setTitles(t);
+    if (errs.length) setMsg(errs.join('\n') + (secs.length ? '' : '\n手入力で追加できます。'));
+    if (!secs.length) setManual([{ question: '', answer: '' }]);
+    setStatus('idle');
   }
 
   const toggle = (i: number) => sections && setSections(sections.map((s, j) => (j === i ? { ...s, checked: !s.checked } : s)));
   const updateManual = (i: number, patch: Partial<Item>) => setManual(manual.map((it, j) => (j === i ? { ...it, ...patch } : it)));
-  const fromSections = (sections ?? []).filter((s) => s.checked).flatMap((s) => s.items.filter((i) => i.question.trim() && i.answer.trim()).map((i) => ({ ...i, section: s.title })));
-  const fromManual = manual.filter((i) => i.question.trim() && i.answer.trim());
+  const fromSections = (sections ?? []).filter((s) => s.checked).flatMap((s) => s.items.filter((i) => i.question.trim() && i.answer.trim()).map((i) => ({ ...i, section: s.title, subject: s.subject })));
+  const fromManual = manual.filter((i) => i.question.trim() && i.answer.trim()).map((i) => ({ ...i, subject: subject || 'その他' }));
   const selected = [...fromSections, ...fromManual];
   const total = (sections ?? []).reduce((n, s) => n + s.items.length, 0);
   const guessed = fromSections.filter((i) => i.answer.includes('(推定)')).length;
 
   function reset() {
-    setProblems([]); setAnswers([]); setSections(null); setManual([]); setBlank(0); setMsg('');
+    setPhotos({}); setSections(null); setManual([]); setBlank(0); setMsg(''); setProgress({}); setTitles({});
   }
 
   async function save() {
     if (!user || selected.length === 0) return;
     setStatus('saving');
     try {
-      // 保存用は1枚目の問題の写真をさらに小さく（Firestore 1MB制限）
-      const blob = await (await fetch(problems[0])).blob();
-      // 読めない形式（HEIC を読めないブラウザなど）のときは写真なしで保存する
-      const thumb = await compressImage(blob, 900, 0.6).catch(() => '');
-      const newId = await createSet(user.uid, config, {
-        title: title || '無題', subject: subject || 'その他', image: thumb, mode,
-        ...(mode === 'pretest' ? { testDay: isTrial ? addDays(today, TRIAL_PRETEST_DAYS) : clampTestDay(today, testDay) } : {}),
-        items: selected.map(({ question, answer, choices, section }: Item & { section?: string }) => ({
-          question: question.trim(), answer: answer.trim(), ...(choices?.length ? { choices } : {}), ...(section ? { section } : {}),
-        })),
-      });
+      // 科目ごとに1つの問題セットにする
+      const groups = new Map<string, typeof selected>();
+      for (const it of selected) groups.set(it.subject, [...(groups.get(it.subject) ?? []), it]);
       const td = isTrial ? addDays(today, TRIAL_PRETEST_DAYS) : clampTestDay(today, testDay);
+      const date = today.slice(5).replace('-', '/');
+      const ids: string[] = [];
+      for (const [subj, items] of groups) {
+        // 保存用はその科目の1枚目の写真をさらに小さく（Firestore 1MB制限）。読めない形式なら写真なし
+        const first = photos[subj]?.[0];
+        const thumb = first ? await compressImage(await (await fetch(first)).blob(), 900, 0.6).catch(() => '') : '';
+        ids.push(await createSet(user.uid, config, {
+          title: (titles[subj] || `${date} ${subj}`).trim(), subject: subj, image: thumb, mode,
+          ...(mode === 'pretest' ? { testDay: td } : {}),
+          items: items.map(({ question, answer, choices, section }: Item & { section?: string }) => ({
+            question: question.trim(), answer: answer.trim(), ...(choices?.length ? { choices } : {}), ...(section ? { section } : {}),
+          })),
+        }));
+      }
       const fin = addDays(today, cycleOf(config.dailyCycle).finalDay).slice(5).replace('-', '/');
+      const what = groups.size > 1 ? `${[...groups.keys()].join('・')}の${selected.length}問（${groups.size}セット）` : `${selected.length}問`;
       alert(mode === 'pretest'
         ? td === today
-          ? `${selected.length}問を「テスト前用（当日）」で登録しました。今日のうちに${SAME_DAY_ROUNDS}回テストして覚えよう。まず1回目！`
-          : `${selected.length}問を「テスト前用」で登録しました。まず今日1回目のテストをしよう。${td.slice(5).replace('-', '/')} が最終チェックで、そのあとは消えます。`
+          ? `${what}を「テスト前用（当日）」で登録しました。今日のうちに${SAME_DAY_ROUNDS}回テストして覚えよう。まず1回目！`
+          : `${what}を「テスト前用」で登録しました。まず今日1回目のテストをしよう。${td.slice(5).replace('-', '/')} が最終チェックで、そのあとは消えます。`
         : mode === 'daily'
-          ? `${selected.length}問を「日頃用」で登録しました。まず今日1回目のテストをしよう。最終チェックは ${fin} です。`
-          : `${selected.length}問を「受験用」で登録しました。まず今日1回目のテストをしよう。最終チェックは ${fin}、合格したら月1回の確認（8択）になります。`);
-      nav(`/test/review/${newId}`);
+          ? `${what}を「日頃用」で登録しました。まず今日1回目のテストをしよう。最終チェックは ${fin} です。`
+          : `${what}を「受験用」で登録しました。まず今日1回目のテストをしよう。最終チェックは ${fin}、合格したら月1回の確認（8択）になります。`);
+      // 1科目ならそのままテスト、複数ならホームの一覧から
+      nav(ids.length === 1 ? `/test/review/${ids[0]}` : '/');
     } catch (e: any) {
       setMsg('保存に失敗しました: ' + e.message);
       setStatus('idle');
@@ -192,22 +224,40 @@ export default function Capture() {
       {sections === null ? (
         <>
           <p className="muted small">
-            {aiAvailable ? '解いた問題の写真と、答え（解答・模範解答）の写真を入れてください。AIが小単元ごとに4択の問題を作ります。解答欄が空欄の問題は作りません。'
+            {aiAvailable ? `解いた問題の写真を科目ごとに入れてください（1科目${PER_SUBJECT}枚まで・全部で${MAX_TOTAL}枚まで）。AIが科目ごとに小単元に分けて選択式の問題を作ります。解答欄が空欄の問題は作りません。`
               : 'AI読み取りがまだ設定されていません（先生に伝えてください）。写真を見ながら問題と答えを入力できます。'}
           </p>
-          <PhotoPicker label="問題の写真" hint={`解いた問題集・プリント・ノートが全部写るように撮ってください。長いときは、続きを${MAX_PHOTOS}枚まで足せます。`} photos={problems} setPhotos={setProblems} />
-          <PhotoPicker label="解答の写真" hint={`答えのページ・模範解答を撮ってください（${MAX_PHOTOS}枚まで）。無いときは赤ペンの訂正などから作ります。`} photos={answers} setPhotos={setAnswers} />
-          {status === 'reading' ? <p className="card center">AIが問題を作っています…（写真が多いと1分ほどかかります）</p> : (
-            <button className="btn primary big" disabled={!problems.length} onClick={read}>
-              {aiAvailable ? 'AIで問題を作る' : '入力に進む'}
+          <div className="chips subject-chips">
+            {SUBJECTS.map((x) => (
+              <button key={x} type="button" className={cur === x ? 'on' : ''} onClick={() => setCur(x)}>
+                {x}{photos[x]?.length ? <b> {photos[x].length}</b> : null}
+              </button>
+            ))}
+          </div>
+          <p className="small muted">合計 {totalPhotos}/{MAX_TOTAL}枚{subjectsWithPhotos.length > 0 && `（${subjectsWithPhotos.map((x) => `${x}${photos[x].length}`).join('・')}）`}</p>
+          <PhotoPicker key={cur} label={`${cur}の問題の写真`}
+            hint={`解いた${cur}の問題集・プリント・ノートが全部写るように撮ってください。長いときは、続きを${PER_SUBJECT}枚まで足せます。`}
+            photos={photos[cur] ?? []} setPhotos={(list) => setPhotos((all) => ({ ...all, [cur]: list }))}
+            max={Math.min(PER_SUBJECT - (photos[cur]?.length ?? 0), MAX_TOTAL - totalPhotos)}
+            limitNote={(photos[cur]?.length ?? 0) >= PER_SUBJECT || PER_SUBJECT - (photos[cur]?.length ?? 0) <= MAX_TOTAL - totalPhotos ? `写真は1科目${PER_SUBJECT}枚までです。` : `写真は全部で${MAX_TOTAL}枚までです。`} />
+          {status === 'reading' ? (
+            <div className="card stack">
+              <p className="center">AIが問題を作っています…（写真が多いと1〜2分かかります）</p>
+              <ul className="list small">
+                {Object.entries(progress).map(([x, st]) => <li key={x}>{x}：{st === 'reading' ? '読み取り中…' : st === 'done' ? '✓ できました' : '✗ 失敗'}</li>)}
+              </ul>
+            </div>
+          ) : (
+            <button className="btn primary big" disabled={!totalPhotos} onClick={read}>
+              {aiAvailable ? `AIで問題を作る${subjectsWithPhotos.length > 1 ? `（${subjectsWithPhotos.length}科目）` : ''}` : '入力に進む'}
             </button>
           )}
-          {msg && <p className="error">{msg}</p>}
+          {msg && <p className="error pre">{msg}</p>}
         </>
       ) : (
         <>
           <button className="link" onClick={reset}>写真を選び直す</button>
-          {msg && <p className="error">{msg}</p>}
+          {msg && <p className="error pre">{msg}</p>}
 
           {status !== 'reading' && (
             <>
@@ -246,11 +296,6 @@ export default function Capture() {
                   </div>
                 );
               })()}
-              <label>タイトル<input value={title} onChange={(e) => setTitle(e.target.value)} /></label>
-              <label>科目
-                <input list="subjects" value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="例: 社会" />
-                <datalist id="subjects">{SUBJECTS.map((s) => <option key={s} value={s} />)}</datalist>
-              </label>
 
               {sections.length > 0 && (
                 <>
@@ -259,8 +304,11 @@ export default function Capture() {
                   {excluded > 0 && <p className="small muted">英単語・漢字の {excluded}問 はこのアプリでは扱わないので作っていません。</p>}
                   {sections.map((s, i) => {
                     const missed = s.items.filter((x) => x.missed).length;
-                    return (
-                      <div key={i} className={`card section-pick ${s.checked ? '' : 'off'}`}>
+                    const head = i === 0 || sections[i - 1].subject !== s.subject;
+                    return (<div key={i} className="stack">
+                      {head && <label className="subject-head"><b>{s.subject}</b>のタイトル
+                        <input value={titles[s.subject] ?? ''} onChange={(e) => setTitles({ ...titles, [s.subject]: e.target.value })} /></label>}
+                      <div className={`card section-pick ${s.checked ? '' : 'off'}`}>
                         <label className="row">
                           <input type="checkbox" checked={s.checked} onChange={() => toggle(i)} />
                           <b className="grow">{s.title}</b>
@@ -273,10 +321,21 @@ export default function Capture() {
                           </ol>
                         </details>
                       </div>
-                    );
+                    </div>);
                   })}
                   {guessed > 0 && <p className="small error">答えが写真に無く、AIが推定した問題が {guessed}問 あります（「(推定)」つき）。</p>}
                 </>
+              )}
+              {manual.length > 0 && (
+                <label>手で追加する問題の科目
+                  <select value={subject} onChange={(e) => setSubject(e.target.value)}>
+                    {SUBJECTS.map((x) => <option key={x} value={x}>{x}</option>)}
+                  </select>
+                </label>
+              )}
+              {manual.length > 0 && !(sections ?? []).some((sec) => sec.subject === (subject || 'その他')) && (
+                <label>タイトル<input value={titles[subject || 'その他'] ?? ''} placeholder={`${today.slice(5).replace('-', '/')} ${subject || 'その他'}`}
+                  onChange={(e) => setTitles({ ...titles, [subject || 'その他']: e.target.value })} /></label>
               )}
               {manual.map((it, i) => (
                 <div key={i} className="card qedit">

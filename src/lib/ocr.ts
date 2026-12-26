@@ -36,9 +36,9 @@ const fromDataUrl = (dataUrl: string) => {
 };
 
 /** 問題の写真（何枚でも）と解答の写真（何枚でも、無くてもよい）から、セクションごとの一問一答を作る */
-export async function extractCandidates(problems: string[], answers: string[] = []): Promise<Extracted> {
+export async function extractCandidates(problems: string[], answers: string[] = [], subject = ''): Promise<Extracted> {
   if (!KEY) throw new Error('AIキーが未設定です（手入力で作成してください）');
-  const parts = buildOcrParts(problems.map(fromDataUrl), answers.map(fromDataUrl));
+  const parts = buildOcrParts(problems.map(fromDataUrl), answers.map(fromDataUrl), subject);
   const body = JSON.stringify({
     contents: [{ parts }],
     generationConfig: { responseMimeType: 'application/json', temperature: 0.2 },

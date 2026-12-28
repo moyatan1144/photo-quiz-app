@@ -1,8 +1,8 @@
 # 進捗
 
 ## 2026-12-28 iPhone のホーム画面アプリで Google ログインできるように
-- [x] Google ログインの戻り先（authDomain）をアプリと同じ `question-1answer.web.app` に（別のアドレスだと iPhone がログイン情報のやり取りを止めるため）
-- [x] Google Cloud の OAuth クライアントに `https://question-1answer.web.app/__/auth/handler` を追加（利用者が設定）
+- [ ] Google ログインの戻り先（authDomain）をアプリと同じ `question-1answer.web.app` に（別のアドレスだと iPhone がログイン情報のやり取りを止めるため）
+  - 一度切り替えたが redirect_uri_mismatch になったので firebaseapp.com に戻した。OAuth クライアントの「承認済みのリダイレクト URI」の設定を確かめてから再挑戦
 
 ## 2026-12-26 暗記モードのスイッチ（日常モード／テストモード）
 - [x] 生徒ごとのスイッチ（ホームの一番上と設定）。テストモードにするときにテスト日（今日・1週間後・2週間後・日付・入れてあるテストの予定）を決める（`users.testModeUntil`）

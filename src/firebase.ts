@@ -6,9 +6,23 @@ const env = import.meta.env;
 
 export const firebaseConfigured = Boolean(env.VITE_FIREBASE_API_KEY && env.VITE_FIREBASE_PROJECT_ID);
 
+/**
+ * Google ログインの戻り先。ホーム画面アプリ（iPhone など）は、別のアドレスとのログイン情報のやり取りを
+ * 端末が止めるため、アプリと同じアドレス（*.web.app など本番のホスティング）を戻り先にする。
+ * ブラウザで開いたときはポップアップで動いているので、これまでどおり（VITE_FIREBASE_AUTH_DOMAIN）
+ */
+function authDomain(): string | undefined {
+  const standalone = typeof window !== 'undefined'
+    && (window.matchMedia?.('(display-mode: standalone)').matches || (navigator as any).standalone === true);
+  const host = typeof location !== 'undefined' ? location.hostname : '';
+  const pid = env.VITE_FIREBASE_PROJECT_ID;
+  if (standalone && pid && (host === `${pid}.web.app` || host === `${pid}.firebaseapp.com`)) return host;
+  return env.VITE_FIREBASE_AUTH_DOMAIN;
+}
+
 const config = {
   apiKey: env.VITE_FIREBASE_API_KEY || 'missing',
-  authDomain: env.VITE_FIREBASE_AUTH_DOMAIN,
+  authDomain: authDomain(),
   projectId: env.VITE_FIREBASE_PROJECT_ID || 'missing',
   storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET,
   messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID,

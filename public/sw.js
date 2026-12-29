@@ -1,8 +1,8 @@
 // Service Worker：ホーム画面アプリ化（PWA）とプッシュ通知の表示
-const CACHE = 'pqa-v1';
+const CACHE = 'pqa-v2';
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['/', '/manifest.webmanifest', '/icon-192.png'])));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['/', '/manifest.webmanifest', '/app-192.png'])));
   self.skipWaiting();
 });
 
@@ -28,7 +28,7 @@ self.addEventListener('push', (e) => {
   const title = d.title || n.title || '一ア当九';
   e.waitUntil(self.registration.showNotification(title, {
     body: d.body || n.body || '',
-    icon: '/icon-192.png',
+    icon: '/app-192.png',
     // Android の小さいアイコン：白い形＋透明な背景（色のある画像だと四角になるか出ない）
     badge: '/badge-q-96.png',
     tag: d.tag || 'pqa',

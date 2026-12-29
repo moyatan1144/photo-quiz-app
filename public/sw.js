@@ -30,7 +30,7 @@ self.addEventListener('push', (e) => {
     body: d.body || n.body || '',
     icon: '/icon-192.png',
     // Android の小さいアイコン：白い形＋透明な背景（色のある画像だと四角になるか出ない）
-    badge: '/badge-96.png',
+    badge: '/badge-q-96.png',
     tag: d.tag || 'pqa',
     data: { url: d.url || '/' },
   }));

@@ -37,7 +37,7 @@ export async function listenForeground() {
     reg.showNotification(d.title || p.notification?.title || '一ア当九', {
       body: d.body || p.notification?.body || '',
       icon: '/icon-192.png',
-      badge: '/badge-96.png',
+      badge: '/badge-q-96.png',
       tag: d.tag || 'pqa',
       data: { url: d.url || '/' },
     });

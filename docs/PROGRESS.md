@@ -1,5 +1,8 @@
 # 進捗
 
+## 2026-12-29 Android の通知アイコン
+- [x] 通知の小さいアイコン（badge）を白いカメラの形・透明な背景の画像に（`public/badge-96.png`）。色つきのアプリアイコンだと Android では四角になるか出なかった
+
 ## 2026-12-28 iPhone のホーム画面アプリで Google ログインできるように
 - [x] Google ログインの戻り先（authDomain）をアプリと同じ `question-1answer.web.app` に（別のアドレスだと iPhone がログイン情報のやり取りを止めるため）
   - 一度全員を切り替えたが redirect_uri_mismatch になったので firebaseapp.com に戻した（OAuth の設定は正しく入っていたので反映待ちか、別のクライアントの可能性）
